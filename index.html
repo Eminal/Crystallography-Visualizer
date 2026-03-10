@@ -235,6 +235,80 @@
     .gallery-label .gmeta {
       font-size: 0.68rem; color: var(--dim); margin-top: 2px;
     }
+    /* ── Footer ── */
+    #app-footer {
+      height: 36px; flex-shrink: 0;
+      background: linear-gradient(90deg, #0d0d30 0%, #0a0a22 100%);
+      border-top: 1px solid var(--border);
+      display: flex; align-items: center;
+      padding: 0 16px; justify-content: space-between;
+      z-index: 10;
+    }
+    .footer-left {
+      display: flex; align-items: center; gap: 10px;
+    }
+    .footer-dev {
+      font-size: 0.7rem; color: var(--dim);
+      font-family: 'Share Tech Mono', monospace; letter-spacing: 0.5px;
+    }
+    .footer-dev strong { color: var(--accent2); font-weight: 600; }
+    .footer-dot {
+      width: 4px; height: 4px; border-radius: 50%;
+      background: var(--border);
+    }
+    .footer-version {
+      font-size: 0.65rem; color: var(--border);
+      font-family: 'Share Tech Mono', monospace;
+    }
+    .footer-feedback-btn {
+      background: transparent; border: 1px solid var(--border);
+      color: var(--dim); padding: 4px 12px; cursor: pointer;
+      font-size: 0.68rem; font-family: 'Share Tech Mono', monospace;
+      letter-spacing: 1px; transition: 0.2s; text-transform: uppercase;
+      border-radius: 2px;
+    }
+    .footer-feedback-btn:hover {
+      border-color: var(--accent); color: var(--accent);
+      box-shadow: 0 0 8px rgba(108,99,255,0.2);
+    }
+
+    /* ── Feedback Modal ── */
+    #feedback-overlay {
+      display: none; position: fixed; inset: 0; z-index: 100;
+      background: rgba(4,4,18,0.82); backdrop-filter: blur(3px);
+      align-items: center; justify-content: center;
+    }
+    #feedback-overlay.open { display: flex; }
+    #feedback-modal {
+      background: var(--panel); border: 1px solid var(--border);
+      border-top: 3px solid var(--accent);
+      width: 380px; max-width: 92vw;
+      padding: 20px; border-radius: 4px;
+      box-shadow: 0 8px 40px rgba(0,0,0,0.6);
+      animation: modalIn 0.18s ease;
+    }
+    @keyframes modalIn {
+      from { opacity:0; transform: translateY(12px); }
+      to   { opacity:1; transform: translateY(0); }
+    }
+    .fm-header {
+      display: flex; align-items: center;
+      justify-content: space-between; margin-bottom: 8px;
+    }
+    .fm-title {
+      font-family: 'Share Tech Mono', monospace;
+      color: var(--accent2); font-size: 0.95rem; letter-spacing: 1px;
+    }
+    .fm-close {
+      background: transparent; border: none; color: var(--dim);
+      font-size: 1rem; cursor: pointer; padding: 2px 6px;
+      transition: color 0.2s;
+    }
+    .fm-close:hover { color: white; }
+    .fm-desc {
+      font-size: 0.75rem; color: var(--dim);
+      margin-bottom: 14px; line-height: 1.5;
+    }
   </style>
 </head>
 <body>
@@ -405,6 +479,61 @@
     </div>
     <div id="hint" data-i18n="hint">Drag to rotate · Scroll to zoom</div>
   </main>
+</div>
+
+<!-- ── Footer Bar ── -->
+<footer id="app-footer">
+  <div class="footer-left">
+    <span class="footer-dev">Developed by <strong>Lahcen Ait Llamine</strong></span>
+    <span class="footer-dot"></span>
+    <span class="footer-version">CrystalEdu Lab · 2025</span>
+  </div>
+  <button class="footer-feedback-btn" onclick="openFeedback()">
+    ✉ Feedback
+  </button>
+</footer>
+
+<!-- ── Feedback Modal ── -->
+<div id="feedback-overlay" onclick="closeFeedback(event)">
+  <div id="feedback-modal">
+    <div class="fm-header">
+      <span class="fm-title">✉ Send Feedback</span>
+      <button class="fm-close" onclick="closeFeedback()">✕</button>
+    </div>
+    <p class="fm-desc">We'd love to hear your thoughts on CrystalEdu Lab.</p>
+
+    <div id="feedback-form">
+      <span class="ctrl-label" style="margin-top:0">Rating</span>
+      <div class="mode-toggle" id="fb-rating">
+        <button class="mode-btn" onclick="setRating(1)">★</button>
+        <button class="mode-btn" onclick="setRating(2)">★★</button>
+        <button class="mode-btn" onclick="setRating(3)">★★★</button>
+        <button class="mode-btn" onclick="setRating(4)">★★★★</button>
+        <button class="mode-btn" onclick="setRating(5)">★★★★★</button>
+      </div>
+
+      <span class="ctrl-label">Message <span style="color:var(--accent)">*</span></span>
+      <textarea id="fb-message" placeholder="Your feedback..."
+        style="width:100%;min-height:80px;padding:8px 10px;background:var(--bg);
+               color:var(--text);border:1px solid var(--border);border-radius:3px;
+               font-family:'Exo 2',sans-serif;font-size:0.8rem;resize:vertical;
+               line-height:1.5;outline:none;box-sizing:border-box"></textarea>
+
+      <div id="fb-error" style="display:none;color:#ff6b6b;font-size:0.72rem;margin-top:4px"></div>
+
+      <button class="btn-action" onclick="submitFeedback()"
+        style="margin-top:10px;border-color:var(--accent);color:var(--accent)">
+        ✉ Send Feedback
+      </button>
+    </div>
+
+    <div id="feedback-success" style="display:none;text-align:center;padding:16px 0">
+      <div style="font-size:2rem;margin-bottom:8px">✓</div>
+      <div style="color:var(--green);font-family:'Share Tech Mono',monospace;font-size:1rem;margin-bottom:6px">Sent!</div>
+      <p style="font-size:0.8rem;color:var(--text);margin-bottom:14px">Thank you for your feedback. It means a lot!</p>
+      <button class="btn-action" onclick="resetFeedbackForm()">Send Another</button>
+    </div>
+  </div>
 </div>
 
 <script>
@@ -1855,6 +1984,7 @@ const TRANSLATIONS = {
     tabStruct:       'Crystal Structures',
     tabMiller:       'Miller Indices',
     tabGallery:      'Structure Gallery',
+    tabFeedback:     'Feedback',
     labelStructure:  'Structure',
     labelViewMode:   'View Mode',
     labelSupercell:  'Supercell',
@@ -1897,6 +2027,7 @@ const TRANSLATIONS = {
     tabStruct:       'Structures Cristallines',
     tabMiller:       'Indices de Miller',
     tabGallery:      'Galerie de Structures',
+    tabFeedback:     'Commentaires',
     labelStructure:  'Structure',
     labelViewMode:   'Mode d\'affichage',
     labelSupercell:  'Supermaille',
@@ -1963,6 +2094,85 @@ function toggleLang() {
   document.getElementById('btn-lang').textContent = currentLang === 'en' ? 'FR' : 'EN';
   document.querySelector('html').lang = currentLang;
   applyLang();
+}
+
+// ═══════════════════════════════════════════════
+// FEEDBACK FORM (Formspree)
+// ═══════════════════════════════════════════════
+// ⚠️  Replace YOUR_FORM_ID below with your actual Formspree form ID
+//     Sign up free at https://formspree.io → New Form → copy the ID
+const FORMSPREE_ENDPOINT = 'https://formspree.io/f/xzdjdnyb';
+
+let selectedRating = 0;
+
+function openFeedback() {
+  document.getElementById('feedback-overlay').classList.add('open');
+}
+function closeFeedback(e) {
+  if (!e || e.target === document.getElementById('feedback-overlay')) {
+    document.getElementById('feedback-overlay').classList.remove('open');
+  }
+}
+// Close on Escape key
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') closeFeedback();
+});
+
+function setRating(val) {
+  selectedRating = val;
+  document.querySelectorAll('#fb-rating .mode-btn').forEach((btn, i) => {
+    btn.classList.toggle('active', i < val);
+  });
+}
+
+async function submitFeedback() {
+  const message = document.getElementById('fb-message').value.trim();
+  const errEl   = document.getElementById('fb-error');
+
+  errEl.style.display = 'none';
+  if (!message) {
+    errEl.textContent = 'Please enter a message before sending.';
+    errEl.style.display = 'block';
+    return;
+  }
+
+  const sendBtn = document.querySelector('#feedback-form .btn-action');
+  sendBtn.textContent = '⏳ Sending…';
+  sendBtn.disabled = true;
+
+  try {
+    const res = await fetch(FORMSPREE_ENDPOINT, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+      body: JSON.stringify({
+        rating:  selectedRating ? `${selectedRating}/5` : '(not rated)',
+        message
+      })
+    });
+
+    if (res.ok) {
+      document.getElementById('feedback-form').style.display = 'none';
+      document.getElementById('feedback-success').style.display = 'block';
+    } else {
+      const data = await res.json();
+      errEl.textContent = data.error || 'Submission failed. Please try again.';
+      errEl.style.display = 'block';
+    }
+  } catch (e) {
+    errEl.textContent = 'Network error. Please check your connection.';
+    errEl.style.display = 'block';
+  } finally {
+    sendBtn.textContent = '✉ Send Feedback';
+    sendBtn.disabled = false;
+  }
+}
+
+function resetFeedbackForm() {
+  document.getElementById('fb-message').value = '';
+  document.getElementById('fb-error').style.display = 'none';
+  setRating(0);
+  document.getElementById('feedback-form').style.display = 'block';
+  document.getElementById('feedback-success').style.display = 'none';
 }
 
 // ═══════════════════════════════════════════════
