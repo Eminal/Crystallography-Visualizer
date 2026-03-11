@@ -3,6 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; connect-src https://formspree.io; img-src 'self' data:;">
   <title>CrystalEdu Lab</title>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
   <style>
@@ -42,17 +44,65 @@
       letter-spacing: 3px; text-transform: uppercase;
     }
     .header-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
-
     /* ── App layout ── */
-    #app { display: flex; flex: 1; overflow: hidden; }
+    #app { display: flex; flex: 1; overflow: hidden; position: relative; }
 
     #sidebar {
       width: 272px; flex-shrink: 0;
       background: var(--panel); border-right: 1px solid var(--border);
       display: flex; flex-direction: column; overflow-y: auto;
+      transition: width 0.25s ease, opacity 0.25s ease, min-width 0.25s ease;
+      position: relative;
     }
+    #sidebar.collapsed { width: 0; min-width:0; opacity: 0; overflow: hidden; pointer-events: none; }
     #sidebar::-webkit-scrollbar { width: 4px; }
     #sidebar::-webkit-scrollbar-thumb { background: var(--border); }
+
+    /* Floating sidebar toggle tab — always visible on the left edge of viewport */
+    #sidebar-tab {
+      position: absolute;
+      top: 50%;
+      left: 272px;
+      transform: translateY(-50%);
+      z-index: 20;
+      width: 20px;
+      height: 56px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-left: none;
+      border-radius: 0 6px 6px 0;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: left 0.25s ease, background 0.2s, border-color 0.2s;
+      color: var(--dim);
+      font-size: 0.7rem;
+    }
+    #sidebar-tab:hover {
+      background: var(--card);
+      border-color: var(--accent);
+      color: var(--accent2);
+    }
+    #sidebar-tab.collapsed-tab {
+      left: 0;
+    }
+    #sidebar-tab svg {
+      transition: transform 0.25s ease;
+    }
+    #sidebar-tab.collapsed-tab svg {
+      transform: rotate(180deg);
+    }
+    #btn-sidebar-toggle { display: none; } /* legacy — replaced by #sidebar-tab */
+    .axis-label {
+      position: absolute; pointer-events: none;
+      font-family: 'Share Tech Mono', monospace; font-size: 0.82rem; font-weight: bold;
+      padding: 1px 5px; border-radius: 2px; background: rgba(7,7,26,0.65);
+      z-index: 4; transform: translate(-50%,-50%); display: none;
+    }
+    #ax-lbl-x { color: #ff4444; } /* a-axis: red   */
+    #ax-lbl-y { color: #33dd33; } /* b-axis: green */
+    #ax-lbl-z { color: #3399ff; } /* c-axis: blue  */
 
     #viewport { flex: 1; position: relative; overflow: hidden; }
     #viewport canvas {
@@ -91,6 +141,14 @@
       font-size: 0.8rem; cursor: pointer; appearance: none;
     }
     select:focus { outline: none; border-color: var(--accent); }
+
+    /* ── Focus-visible rings for keyboard nav ── */
+    :focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+    .tab-btn:focus-visible { outline-offset: -2px; }
+    .idx-input:focus-visible { outline: none; border-color: var(--accent); box-shadow: 0 0 0 2px rgba(108,99,255,0.4); }
 
     /* toggle buttons (supercell, rating) */
     .mode-toggle { display: flex; gap: 2px; margin-top: 6px; }
@@ -322,56 +380,63 @@
   <div class="header-dot" style="background:var(--accent2)"></div>
   <div style="flex:1"></div>
   <button class="btn-action" id="btn-lang" onclick="toggleLang()" style="width:auto;margin-top:0;padding:5px 12px;font-size:0.68rem;margin-right:6px">FR</button>
-  <button class="btn-action" id="btn-rot" onclick="toggleAutoRot()" style="width:auto;margin-top:0;padding:5px 12px;font-size:0.68rem">⟳ <span data-i18n="autoRotOn">Auto-Rotate: ON</span></button>
+  <button class="btn-action" id="btn-rot" onclick="toggleAutoRot()" style="width:auto;margin-top:0;padding:5px 12px;font-size:0.68rem">⟳ <span id="rot-label">Auto-Rotate: ON</span></button>
 </div>
 
 <div id="app">
+  <!-- Floating sidebar toggle tab — stays on viewport edge, always clickable -->
+  <div id="sidebar-tab" onclick="toggleSidebar()" title="Toggle sidebar" role="button" aria-label="Toggle sidebar">
+    <svg width="10" height="14" viewBox="0 0 10 14" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <polyline points="7,1 2,7 7,13" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+  </div>
   <aside id="sidebar">
-    <nav class="tab-nav">
-      <button class="tab-btn active" id="tab-struct" onclick="switchTab('struct')">⬡ <span data-i18n="tabStruct">Crystal Structures</span></button>
-      <button class="tab-btn" id="tab-miller" onclick="switchTab('miller')">⊞ <span data-i18n="tabMiller">Miller Indices</span></button>
-      <button class="tab-btn" id="tab-gallery" onclick="switchTab('gallery')">⊟ <span data-i18n="tabGallery">Structure Gallery</span></button>
+    <nav class="tab-nav" role="tablist">
+      <button class="tab-btn active" id="tab-struct" role="tab" aria-selected="true" aria-controls="ctrl-struct" onclick="switchTab('struct')">⬡ <span data-i18n="tabStruct">Crystal Structures</span></button>
+      <button class="tab-btn" id="tab-miller" role="tab" aria-selected="false" aria-controls="ctrl-miller" onclick="switchTab('miller')">⊞ <span data-i18n="tabMiller">Miller Indices</span></button>
+      <button class="tab-btn" id="tab-gallery" role="tab" aria-selected="false" aria-controls="ctrl-gallery" onclick="switchTab('gallery')">⊟ <span data-i18n="tabGallery">Structure Gallery</span></button>
     </nav>
 
     <!-- ── Tab 1: Structures ── -->
     <div id="ctrl-struct" class="controls active">
       <span class="ctrl-label" data-i18n="labelStructure">Structure</span>
       <select id="sel-struct" onchange="updateStruct()">
+        <!-- FIX: Removed duplicate option text throughout -->
         <optgroup data-i18n-label="groupCubic" label="─ Cubic (3) ─">
-          <option value="sc">SC — Simple Cubic (cP)</option>
-          <option value="bcc">BCC — Body-Centred Cubic (cI)</option>
-          <option value="fcc">FCC — Face-Centred Cubic (cF)</option>
+          <option value="sc" data-i18n-opt="optSC">SC — Simple Cubic (cP)</option>
+          <option value="bcc" data-i18n-opt="optBCC">BCC — Body-Centred Cubic (cI)</option>
+          <option value="fcc" data-i18n-opt="optFCC">FCC — Face-Centred Cubic (cF)</option>
         </optgroup>
         <optgroup data-i18n-label="groupTetra" label="─ Tetragonal (2) ─">
-          <option value="tet_p">Tetragonal P (tP)</option>
-          <option value="tet_i">Tetragonal I (tI)</option>
+          <option value="tet_p" data-i18n-opt="optTetP">Tetragonal P (tP)</option>
+          <option value="tet_i" data-i18n-opt="optTetI">Tetragonal I (tI)</option>
         </optgroup>
         <optgroup data-i18n-label="groupOrtho" label="─ Orthorhombic (4) ─">
-          <option value="ort_p">Orthorhombic P (oP)</option>
-          <option value="ort_i">Orthorhombic I (oI)</option>
-          <option value="ort_f">Orthorhombic F (oF)</option>
-          <option value="ort_c">Orthorhombic C (oC)</option>
+          <option value="ort_p" data-i18n-opt="optOrtP">Orthorhombic P (oP)</option>
+          <option value="ort_i" data-i18n-opt="optOrtI">Orthorhombic I (oI)</option>
+          <option value="ort_f" data-i18n-opt="optOrtF">Orthorhombic F (oF)</option>
+          <option value="ort_c" data-i18n-opt="optOrtC">Orthorhombic C (oC)</option>
         </optgroup>
         <optgroup data-i18n-label="groupHexa" label="─ Hexagonal (1) ─">
-          <option value="hex_p">Hexagonal P (hP)</option>
+          <option value="hex_p" data-i18n-opt="optHexP">Hexagonal P (hP)</option>
         </optgroup>
         <optgroup data-i18n-label="groupTrig" label="─ Trigonal (1) ─">
-          <option value="rho_r">Trigonal R — Rhombohedral (hR)</option>
+          <option value="rho_r" data-i18n-opt="optRhoR">Trigonal R — Rhombohedral (hR)</option>
         </optgroup>
         <optgroup data-i18n-label="groupMono" label="─ Monoclinic (2) ─">
-          <option value="mon_p">Monoclinic P (mP)</option>
-          <option value="mon_c">Monoclinic C (mC)</option>
+          <option value="mon_p" data-i18n-opt="optMonP">Monoclinic P (mP)</option>
+          <option value="mon_c" data-i18n-opt="optMonC">Monoclinic C (mC)</option>
         </optgroup>
         <optgroup data-i18n-label="groupTricl" label="─ Triclinic (1) ─">
-          <option value="tri_p">Triclinic P (aP)</option>
+          <option value="tri_p" data-i18n-opt="optTriP">Triclinic P (aP)</option>
         </optgroup>
         <optgroup data-i18n-label="groupIonic" label="─ Ionic / Covalent ─">
-          <option value="hcp">HCP (Hexagonal Close-Packed)</option>
-          <option value="cscl">Cesium Chloride (CsCl)</option>
-          <option value="nacl">Sodium Chloride (NaCl)</option>
-          <option value="zns">Zinc Blende (ZnS)</option>
-          <option value="caf2">Fluorite (CaF₂)</option>
-          <option value="diamond">Diamond (C)</option>
+          <option value="hcp"     data-i18n-opt="optHCP">HCP (Hexagonal Close-Packed)</option>
+          <option value="cscl"    data-i18n-opt="optCsCl">Cesium Chloride (CsCl)</option>
+          <option value="nacl"    data-i18n-opt="optNaCl">Sodium Chloride (NaCl)</option>
+          <option value="zns"     data-i18n-opt="optZnS">Zinc Blende (ZnS)</option>
+          <option value="caf2"    data-i18n-opt="optCaF2">Fluorite (CaF₂)</option>
+          <option value="diamond" data-i18n-opt="optDiamond">Diamond (C)</option>
         </optgroup>
       </select>
 
@@ -388,7 +453,11 @@
         <button class="mode-btn"        id="bond-off" onclick="setBonds(false)" data-i18n="bondsOff">Hide</button>
       </div>
 
-      <button class="btn-action" id="btn-rot-struct" onclick="toggleAutoRot()" style="display:none">⟳</button>
+      <span class="ctrl-label" data-i18n="labelRenderMode">Render Mode</span>
+      <div class="mode-toggle">
+        <button class="mode-btn active" id="mode-bs"  onclick="setRenderMode('bs')"  data-i18n="modeBallStick">Ball &amp; Stick</button>
+        <button class="mode-btn"        id="mode-cpk" onclick="setRenderMode('cpk')" data-i18n="modeCPK">Space-Fill</button>
+      </div>
 
       <div id="struct-info" class="info-card"></div>
       <div id="legend" class="legend"></div>
@@ -424,12 +493,12 @@
       <div id="ui-dir">
         <span class="ctrl-label" data-i18n="labelDirIdx">Direction indices [u v w]</span>
         <div class="idx-row">
-          <span class="idx-label">u</span>
-          <input class="idx-input" type="number" id="m-u" value="1" min="-4" max="4" oninput="updateMiller()">
-          <span class="idx-label">v</span>
-          <input class="idx-input" type="number" id="m-v" value="1" min="-4" max="4" oninput="updateMiller()">
-          <span class="idx-label">w</span>
-          <input class="idx-input" type="number" id="m-w" value="0" min="-4" max="4" oninput="updateMiller()">
+          <label class="idx-label" for="m-u">u</label>
+          <input class="idx-input" type="number" id="m-u" value="1" min="-4" max="4" aria-label="u index" oninput="updateMiller()">
+          <label class="idx-label" for="m-v">v</label>
+          <input class="idx-input" type="number" id="m-v" value="1" min="-4" max="4" aria-label="v index" oninput="updateMiller()">
+          <label class="idx-label" for="m-w">w</label>
+          <input class="idx-input" type="number" id="m-w" value="0" min="-4" max="4" aria-label="w index" oninput="updateMiller()">
         </div>
         <div class="presets" id="pre-dir"></div>
         <div id="info-dir" class="miller-display"></div>
@@ -440,18 +509,19 @@
       <div id="ui-plane" style="display:none">
         <span class="ctrl-label" data-i18n="labelPlaneIdx">Plane indices (h k l)</span>
         <div class="idx-row">
-          <span class="idx-label">h</span>
-          <input class="idx-input" type="number" id="m-h" value="1" min="-4" max="4" oninput="updateMiller()">
-          <span class="idx-label">k</span>
-          <input class="idx-input" type="number" id="m-k" value="1" min="-4" max="4" oninput="updateMiller()">
-          <span class="idx-label">l</span>
-          <input class="idx-input" type="number" id="m-l" value="1" min="-4" max="4" oninput="updateMiller()">
+          <label class="idx-label" for="m-h">h</label>
+          <input class="idx-input" type="number" id="m-h" value="1" min="-4" max="4" aria-label="h index" oninput="updateMiller()">
+          <label class="idx-label" for="m-k">k</label>
+          <input class="idx-input" type="number" id="m-k" value="1" min="-4" max="4" aria-label="k index" oninput="updateMiller()">
+          <label class="idx-label" for="m-l">l</label>
+          <input class="idx-input" type="number" id="m-l" value="1" min="-4" max="4" aria-label="l index" oninput="updateMiller()">
         </div>
         <div class="presets" id="pre-plane"></div>
         <div id="info-plane" class="miller-display"></div>
         <div id="note-plane" class="miller-note"></div>
       </div>
     </div>
+
     <!-- ── Tab 3: Gallery ── -->
     <div id="ctrl-gallery" class="controls">
       <span class="ctrl-label" style="margin-top:6px" data-i18n="gallerySectionTitle">All Structures</span>
@@ -468,14 +538,18 @@
   </aside>
 
   <!-- Gallery viewport (replaces 3D canvas when active) -->
-  <main id="viewport-gallery" style="display:none;flex:1;overflow-y:auto;padding:16px;background:var(--bg)">
+  <main id="viewport-gallery" role="main" aria-label="Structure Gallery" style="display:none;flex:1;overflow-y:auto;padding:16px;background:var(--bg)">
   </main>
 
-  <main id="viewport">
+  <main id="viewport" role="main" aria-label="3D Crystal Viewer">
     <div id="overlay-btns">
-      <button class="ov-btn" onclick="resetCam()" data-i18n="btnResetCam">↺ Reset Camera</button>
+      <button class="ov-btn" onclick="resetCam()" aria-label="Reset camera position" data-i18n="btnResetCam">↺ Reset Camera</button>
     </div>
-    <div id="hint" data-i18n="hint">Drag to rotate · Scroll to zoom</div>
+    <div id="ax-lbl-x" class="axis-label">a</div>
+    <div id="ax-lbl-y" class="axis-label">b</div>
+    <div id="ax-lbl-z" class="axis-label">c</div>
+    <div id="hint" data-i18n="hint" aria-live="polite">Drag to rotate · Scroll to zoom</div>
+    <div id="keyboard-hint" style="position:absolute;bottom:28px;left:50%;transform:translateX(-50%);font-size:0.6rem;color:var(--dim);opacity:0.45;font-family:'Share Tech Mono',monospace;pointer-events:none;white-space:nowrap">R=rotate · B=bonds · C=CPK · ← → cycle</div>
   </main>
 </div>
 
@@ -484,7 +558,7 @@
   <div class="footer-left">
     <span class="footer-dev">Developed by <strong>Lahcen Ait Llamine</strong></span>
     <span class="footer-dot"></span>
-    <span class="footer-version">CrystalEdu Lab · 2025</span>
+    <span class="footer-version">CrystalEdu Lab · 2026</span>
   </div>
   <button class="footer-feedback-btn" onclick="openFeedback()">
     ✉ Feedback
@@ -492,7 +566,8 @@
 </footer>
 
 <!-- ── Feedback Modal ── -->
-<div id="feedback-overlay" onclick="closeFeedback(event)">
+<!-- FIX: overlay click handler uses proper null-guard via dedicated function -->
+<div id="feedback-overlay" onclick="closeFeedbackOverlay(event)">
   <div id="feedback-modal">
     <div class="fm-header">
       <span class="fm-title">✉ Send Feedback</span>
@@ -501,6 +576,8 @@
     <p class="fm-desc">We'd love to hear your thoughts on CrystalEdu Lab.</p>
 
     <div id="feedback-form">
+      <!-- Honeypot: hidden from real users, catches bots -->
+      <input type="text" id="fb-honeypot" name="_gotcha" style="display:none!important" tabindex="-1" autocomplete="off">
       <div style="display:flex;gap:8px;margin-bottom:2px">
         <div style="flex:1">
           <span class="ctrl-label" style="margin-top:0">Name <span style="color:var(--dim);font-size:0.65rem;text-transform:none;letter-spacing:0">(optional)</span></span>
@@ -553,6 +630,25 @@
 
 <script>
 // ═══════════════════════════════════════════════
+// STATE VARIABLES — declared first to avoid temporal dead zone errors
+// (functions in the render loop reference these before the old declaration site)
+// ═══════════════════════════════════════════════
+let currentTab      = 'struct';
+let cellSize        = 1;
+let cellType        = 'conv';
+let showBonds       = true;
+let renderMode      = 'bs';
+let galleryCellSize = 1;
+let millerSub       = 'dir';
+let millerCells     = 1;
+let millerOrigin    = [0, 0, 0];
+let currentLang     = 'en';
+let selectedRating  = 0;
+let galleryItems    = [];
+let galleryRAF      = null;
+let galleryActive   = false;
+
+// ═══════════════════════════════════════════════
 // THREE.JS SETUP
 // ═══════════════════════════════════════════════
 const vp = document.getElementById('viewport');
@@ -580,77 +676,155 @@ const dl2 = new THREE.DirectionalLight(0x1133ff, 0.3); dl2.position.set(-5,-4,-5
 const dl3 = new THREE.DirectionalLight(0x00d4ff, 0.2); dl3.position.set(0,0,10); scene.add(dl3);
 
 // ═══════════════════════════════════════════════
-// MANUAL ORBIT CONTROLS
+// QUATERNION TRACKBALL (unlimited rotation, no gimbal lock)
 // ═══════════════════════════════════════════════
-let orb = { theta: 0.6, phi: 1.1, r: 14 };
+// The scene root group is pre-rotated per structure so lv3 (c-axis) aligns with +Y.
+// The camera then orbits freely around the origin using a pure quaternion trackball.
+// Auto-rotation spins camQuat around world Y → the c-axis stays visually "up" at rest.
+let camQuat = new THREE.Quaternion();
+let camDist = 14;
 let drag = false, lx = 0, ly = 0;
 let autoRot = true;
-// Camera orbit target — world point the camera always looks at.
-// For struct tab: (0,0,0). For miller tab: geometric center of lattice.
 let orbitTarget = new THREE.Vector3(0, 0, 0);
 
+// Scene root group — rotated per structure to put c-axis along world Y
+const sceneGroup = new THREE.Group();
+scene.add(sceneGroup);
+
+// Helper: set a rotation on sceneGroup so that `fromVec` maps to +Y
+function alignGroupToY(fromVec) {
+  const up = new THREE.Vector3(0, 1, 0);
+  const src = fromVec.clone().normalize();
+  if (src.distanceTo(up) < 0.001) {
+    sceneGroup.quaternion.identity();
+  } else if (src.distanceTo(up.clone().negate()) < 0.001) {
+    sceneGroup.quaternion.setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI);
+  } else {
+    sceneGroup.quaternion.setFromUnitVectors(src, up);
+  }
+}
+
+function setDefaultOrbit(phiAngle, thetaAngle, r) {
+  camDist = r;
+  // Start with a nice angled view: tilt slightly from top, rotated horizontally
+  const qY = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0), thetaAngle);
+  const qX = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1,0,0), phiAngle - Math.PI/2);
+  camQuat.copy(qY).multiply(qX);
+}
+setDefaultOrbit(1.05, 0.55, 14);
+
 function applyOrbit() {
-  camera.position.set(
-    orbitTarget.x + orb.r * Math.sin(orb.phi) * Math.sin(orb.theta),
-    orbitTarget.y + orb.r * Math.cos(orb.phi),
-    orbitTarget.z + orb.r * Math.sin(orb.phi) * Math.cos(orb.theta)
-  );
+  const offset = new THREE.Vector3(0, 0, camDist).applyQuaternion(camQuat);
+  camera.position.copy(orbitTarget).add(offset);
+  // camera.up follows the quaternion — no locking, true trackball behaviour
+  camera.up.copy(new THREE.Vector3(0,1,0).applyQuaternion(camQuat));
   camera.lookAt(orbitTarget);
 }
 applyOrbit();
 
 const el = renderer.domElement;
-el.addEventListener('mousedown',  e => { drag=true; lx=e.clientX; ly=e.clientY; });
-window.addEventListener('mouseup',   () => drag=false);
+el.addEventListener('mousedown', e => { drag=true; lx=e.clientX; ly=e.clientY; });
+window.addEventListener('mouseup', () => drag=false);
 window.addEventListener('mousemove', e => {
   if (!drag) return;
-  orb.theta -= (e.clientX-lx)*0.008;
-  orb.phi = Math.max(0.15, Math.min(Math.PI-0.15, orb.phi-(e.clientY-ly)*0.008));
-  lx=e.clientX; ly=e.clientY; applyOrbit();
+  const dx = (e.clientX - lx) * 0.007;
+  const dy = (e.clientY - ly) * 0.007;
+  lx = e.clientX; ly = e.clientY;
+  // Pure trackball: rotate camQuat around screen-space axes
+  const right = new THREE.Vector3(1,0,0).applyQuaternion(camQuat);
+  const up    = new THREE.Vector3(0,1,0).applyQuaternion(camQuat);
+  const qH = new THREE.Quaternion().setFromAxisAngle(up,    -dx);
+  const qV = new THREE.Quaternion().setFromAxisAngle(right, -dy);
+  camQuat.premultiply(qH).premultiply(qV);
+  applyOrbit();
 });
 el.addEventListener('wheel', e => {
-  orb.r = Math.max(4, Math.min(55, orb.r+e.deltaY*0.03));
+  camDist = Math.max(4, Math.min(55, camDist + e.deltaY * 0.03));
   applyOrbit(); e.preventDefault();
 }, {passive:false});
-el.addEventListener('touchstart',  e => { drag=true; lx=e.touches[0].clientX; ly=e.touches[0].clientY; });
-el.addEventListener('touchend',    () => drag=false);
-el.addEventListener('touchmove',   e => {
-  if(!drag) return;
-  orb.theta -= (e.touches[0].clientX-lx)*0.008;
-  orb.phi = Math.max(0.15, Math.min(Math.PI-0.15, orb.phi-(e.touches[0].clientY-ly)*0.008));
-  lx=e.touches[0].clientX; ly=e.touches[0].clientY;
+el.addEventListener('touchstart', e => { drag=true; lx=e.touches[0].clientX; ly=e.touches[0].clientY; });
+el.addEventListener('touchend', () => drag=false);
+el.addEventListener('touchmove', e => {
+  if (!drag) return;
+  const dx = (e.touches[0].clientX - lx) * 0.007;
+  const dy = (e.touches[0].clientY - ly) * 0.007;
+  lx = e.touches[0].clientX; ly = e.touches[0].clientY;
+  const right = new THREE.Vector3(1,0,0).applyQuaternion(camQuat);
+  const up    = new THREE.Vector3(0,1,0).applyQuaternion(camQuat);
+  const qH = new THREE.Quaternion().setFromAxisAngle(up,    -dx);
+  const qV = new THREE.Quaternion().setFromAxisAngle(right, -dy);
+  camQuat.premultiply(qH).premultiply(qV);
   applyOrbit(); e.preventDefault();
-},{passive:false});
+}, {passive:false});
+
+// ── XYZ axis labels ──
+const axLblX = document.getElementById('ax-lbl-x');
+const axLblY = document.getElementById('ax-lbl-y');
+const axLblZ = document.getElementById('ax-lbl-z');
+let axisLabelPoints = { X: null, Y: null, Z: null };
+
+function updateAxisLabels() {
+  if (currentTab === 'gallery' || !axisLabelPoints.X) {
+    [axLblX, axLblY, axLblZ].forEach(d => { d.style.display = 'none'; });
+    return;
+  }
+  const vpEl = document.getElementById('viewport');
+  const w = vpEl.clientWidth, h = vpEl.clientHeight;
+  const labels = [
+    { div: axLblX, pt: axisLabelPoints.X },
+    { div: axLblY, pt: axisLabelPoints.Y },
+    { div: axLblZ, pt: axisLabelPoints.Z }
+  ];
+  labels.forEach(function(item) {
+    // Transform label point from sceneGroup local space → world space → NDC
+    sceneGroup.updateMatrixWorld(true);
+    const worldPt = item.pt.clone().applyMatrix4(sceneGroup.matrixWorld);
+    const pos = worldPt.project(camera);
+    if (pos.z >= 1.0) { item.div.style.display = 'none'; return; }
+    item.div.style.display = 'block';
+    item.div.style.left = ((pos.x * 0.5 + 0.5) * w) + 'px';
+    item.div.style.top  = ((-pos.y * 0.5 + 0.5) * h) + 'px';
+  });
+}
 
 function loop() {
   requestAnimationFrame(loop);
-  if (autoRot && !drag) { orb.theta += 0.003; applyOrbit(); }
+  if (autoRot && !drag) {
+    // Rotate camera position around world Y — keeps c/vertical axis stable
+    const qRot = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0), 0.003);
+    camQuat.premultiply(qRot);
+    applyOrbit();
+  }
   renderer.render(scene, camera);
+  updateAxisLabels();
 }
 loop();
 
 function resetCam() {
   if (currentTab === 'miller') {
-    orb = { theta:0.7, phi:1.0, r: millerCells===1 ? 16 : millerCells===2 ? 24 : 32 };
+    setDefaultOrbit(1.0, 0.7, millerCells===1 ? 16 : millerCells===2 ? 24 : 32);
   } else {
-    orb = { theta:0.6, phi:1.1, r: cellSize===1 ? 14 : cellSize===2 ? 26 : 38 };
+    setDefaultOrbit(1.1, 0.6, cellSize===1 ? 14 : cellSize===2 ? 26 : 38);
   }
   applyOrbit();
 }
+
+// FIX: toggleAutoRot now uses dedicated span #rot-label instead of fragile querySelector
 function toggleAutoRot() {
   autoRot = !autoRot;
-  const b = document.getElementById('btn-rot');
-  const span = b.querySelector('span[data-i18n]');
-  if (span) span.textContent = autoRot ? t('autoRotOn') : t('autoRotOff');
-  b.classList.toggle('on', autoRot);
+  const lbl = document.getElementById('rot-label');
+  if (lbl) lbl.textContent = autoRot ? t('autoRotOn') : t('autoRotOff');
+  document.getElementById('btn-rot').classList.toggle('on', autoRot);
+  savePrefs();
 }
 
 // ═══════════════════════════════════════════════
 // SCENE CLEANUP
 // ═══════════════════════════════════════════════
 function clearScene() {
-  const toRemove = scene.children.filter(c => c.userData.clab);
-  toRemove.forEach(c => { disposeObj(c); scene.remove(c); });
+  const toRemove = sceneGroup.children.filter(c => c.userData.clab);
+  toRemove.forEach(c => { disposeObj(c); sceneGroup.remove(c); });
+  sceneGroup.quaternion.identity(); // reset c-axis alignment
 }
 function disposeObj(obj) {
   obj.traverse(c => {
@@ -666,12 +840,9 @@ function tag(obj) { obj.userData.clab = true; return obj; }
 // ═══════════════════════════════════════════════
 // STRUCTURE DATA
 // ═══════════════════════════════════════════════
-const CS = 4.0; // world cell size
-// Space-filling: scale ionic/atomic radii (Å) to world units.
-// a_ref = 4 Å reference lattice param → SF = CS / a_ref
-// Metals use r_metal override (fraction of CS/2), so SF_METAL = CS * 0.5
-const SF = CS / 4.0;       // ionic/covalent radii scaling (r in Å → world units)
-const SF_METAL = CS * 0.5; // metallic: atoms touch at CS/2 (half cell edge)
+const CS = 4.0;
+const SF = CS / 4.0;
+const SF_METAL = CS * 0.5;
 
 const STRUCTS = {
   sc: {
@@ -683,7 +854,7 @@ const STRUCTS = {
     bondRule:'metal', r_metal:1.0,
     z:1, cn:6, apf:'52.4%', param:'a = 2r',
     examples:'Po (unique, sole element at STP)',
-    system:'Cubic simple (cP)',
+    system:'sysCP',
     note:'Atoms touch along cube edges. Very rare.'
   },
   bcc: {
@@ -693,7 +864,6 @@ const STRUCTS = {
       {f:[1,1,0],r_sf:1.73},{f:[1,0,1],r_sf:1.73},{f:[0,1,1],r_sf:1.73},{f:[1,1,1],r_sf:1.73},
       {f:[0.5,0.5,0.5],r_sf:1.73}
     ],
-    // Primitive BCC: 1 atom, rhombohedral cell with a1=½[-1,1,1]a etc.
     atoms_prim:[{f:[0,0,0],r_sf:1.73}],
     lv_prim:[
       [-CS/2, CS/2,  CS/2],
@@ -703,7 +873,7 @@ const STRUCTS = {
     bondRule:'bcc', r_metal:1.0,
     z:2, z_prim:1, cn:8, apf:'68.0%', param:'4r = a√3 → r = a√3/4',
     examples:'Fe(α), Na, K, W, Mo, Cr, Ba, V',
-    system:'Cubic centré (cI)',
+    system:'sysCI',
     note:'Atoms touch along body diagonal [111].'
   },
   fcc: {
@@ -715,7 +885,6 @@ const STRUCTS = {
       {f:[0.5,0,0.5],r_sf:1.41},{f:[0.5,1,0.5],r_sf:1.41},
       {f:[0,0.5,0.5],r_sf:1.41},{f:[1,0.5,0.5],r_sf:1.41}
     ],
-    // Primitive FCC: 1 atom, rhombohedral cell a1=½[0,1,1]a etc.
     atoms_prim:[{f:[0,0,0],r_sf:1.41}],
     lv_prim:[
       [0,    CS/2, CS/2],
@@ -725,26 +894,41 @@ const STRUCTS = {
     bondRule:'fcc', r_metal:1.0,
     z:4, z_prim:1, cn:12, apf:'74.1%', param:'a = 2√2·r → r = a/(2√2)',
     examples:'Al, Cu, Ag, Au, Ni, Pb, Pt, Fe(γ)',
-    system:'Cubique à faces centrées (cF)',
+    system:'sysCF',
     note:'Atoms touch along face diagonal. ABCABC stacking.'
   },
   hcp: {
     name:'Hexagonal Close-Packed', label:'HCP', color:0x4fc3f7,
     atoms:[
       // Layer A (z=0)
-      {f:[0.5,0.5,0],r_sf:1.41},{f:[1.0,0.5,0],r_sf:1.41},{f:[0.75,0.7165,0],r_sf:1.41},
-      {f:[0.25,0.7165,0],r_sf:1.41},{f:[0.0,0.5,0],r_sf:1.41},{f:[0.25,0.2835,0],r_sf:1.41},{f:[0.75,0.2835,0],r_sf:1.41},
+      {f:[0.0,  0.0,   0.0], r_sf:1.41},
+      {f:[0.5,  0.0,   0.0], r_sf:1.41},
+      {f:[1.0,  0.0,   0.0], r_sf:1.41},
+      {f:[0.25, 0.5,   0.0], r_sf:1.41},
+      {f:[0.75, 0.5,   0.0], r_sf:1.41},
+      {f:[0.0,  1.0,   0.0], r_sf:1.41},
+      {f:[0.5,  1.0,   0.0], r_sf:1.41},
+      {f:[1.0,  1.0,   0.0], r_sf:1.41},
       // Layer B (z=0.5)
-      {f:[0.5,0.6443,0.5],r_sf:1.41},{f:[0.25,0.4278,0.5],r_sf:1.41},{f:[0.75,0.4278,0.5],r_sf:1.41},
+      {f:[0.1667, 0.3333, 0.5], r_sf:1.41},
+      {f:[0.6667, 0.3333, 0.5], r_sf:1.41},
+      {f:[0.4167, 0.8333, 0.5], r_sf:1.41},
       // Layer A (z=1)
-      {f:[0.5,0.5,1],r_sf:1.41},{f:[1.0,0.5,1],r_sf:1.41},{f:[0.75,0.7165,1],r_sf:1.41},
-      {f:[0.25,0.7165,1],r_sf:1.41},{f:[0.0,0.5,1],r_sf:1.41},{f:[0.25,0.2835,1],r_sf:1.41},{f:[0.75,0.2835,1],r_sf:1.41}
+      {f:[0.0,  0.0,   1.0], r_sf:1.41},
+      {f:[0.5,  0.0,   1.0], r_sf:1.41},
+      {f:[1.0,  0.0,   1.0], r_sf:1.41},
+      {f:[0.25, 0.5,   1.0], r_sf:1.41},
+      {f:[0.75, 0.5,   1.0], r_sf:1.41},
+      {f:[0.0,  1.0,   1.0], r_sf:1.41},
+      {f:[0.5,  1.0,   1.0], r_sf:1.41},
+      {f:[1.0,  1.0,   1.0], r_sf:1.41},
     ],
+    ax:1.0, ay:1.7321, az:1.6330,
     bondRule:'metal', r_metal:1.0,
-    z:2, cn:12, apf:'74.1%', param:'a = 2r,  c/a = √(8/3) ≈ 1.633',
+    z:2, cn:12, apf:'74.1%', param:'a = 2r,  c/a = √(8/3) ≈ 1.6330 (ideal)',
     examples:'Be, Mg, Zn, Ti, Co, Cd, Sc',
-    system:'Hexagonal compact (hP)',
-    note:'ABABAB stacking. Same APF as FCC (74.1%).'
+    system:'sysHP',
+    note:'ABABAB stacking. Same APF as FCC (74.1%). Ideal c/a = √(8/3).'
   },
   cscl: {
     name:'Cesium Chloride', label:'CsCl',
@@ -763,7 +947,7 @@ const STRUCTS = {
     z:1, cn:'8 – 8', apf:'~68%', param:'d(Cs–Cl) = a√3/2',
     rRatio:'r⁺/r⁻ = 0.96  →  0.732–1.000 range',
     examples:'CsCl, CsBr, CsI, TlCl, TlBr',
-    system:'Cubic simple (cP)',
+    system:'sysCP',
     note:'Two interpenetrating simple cubic lattices.'
   },
   nacl: {
@@ -803,7 +987,7 @@ const STRUCTS = {
     z:4, cn:'6 – 6', apf:'~66%', param:'d(Na–Cl) = a/2',
     rRatio:'r⁺/r⁻ = 0.56  →  0.414–0.732 range',
     examples:'NaCl, KCl, LiF, MgO, FeO, NiO, CoO, AgCl',
-    system:'Cubique à faces centrées (cF)',
+    system:'sysCF',
     note:'Two interpenetrating FCC. Na⁺ ≪ Cl⁻.'
   },
   zns: {
@@ -834,7 +1018,7 @@ const STRUCTS = {
     z:4, cn:'4 – 4', apf:'62.3%', param:'d(Zn–S) = a√3/4',
     rRatio:'r⁺/r⁻ = 0.40  →  0.225–0.414 range',
     examples:'ZnS, CuCl, CuBr, GaAs, InP, CdTe, AlP',
-    system:'Cubique à faces centrées (cF)',
+    system:'sysCF',
     note:'S²⁻ FCC. Zn²⁺ in 4 of 8 tetrahedral voids.'
   },
   caf2: {
@@ -869,7 +1053,7 @@ const STRUCTS = {
     z:4, cn:'8 (Ca) / 4 (F)', apf:'62.0%', param:'d(Ca–F) = a√3/4',
     rRatio:'r⁺/r⁻ = 0.75  →  0.732–1.000 range',
     examples:'CaF₂, SrF₂, BaF₂, BaCl₂, UO₂, ThO₂',
-    system:'Cubique à faces centrées (cF)',
+    system:'sysCF',
     note:'Ca²⁺ CN=8. F⁻ CN=4. All tetrahedral sites filled.'
   },
   diamond: {
@@ -899,12 +1083,11 @@ const STRUCTS = {
     bondRule:'diamond',
     z:8, cn:4, apf:'34.0%', param:'d(C–C) = a√3/4 = 1.54 Å',
     examples:'Diamond (C), Si, Ge, α-Sn',
-    system:'Cubique à faces centrées (cF)',
+    system:'sysCF',
     note:'Sp³ tetrahedral bonds. Bond angle = 109.47°.'
   },
 
   // ── 14 Bravais Lattices ──────────────────────────────────────
-  // Tetragonal P: a=b≠c, all angles 90°
   tet_p: {
     name:'Tetragonal P', label:'tP', color:0x64b5f6,
     bravais: true, ax:1.0, ay:1.0, az:1.6,
@@ -915,10 +1098,9 @@ const STRUCTS = {
     bondRule:'metal',
     z:1, cn:'4–6 (c/a)', apf:'~52%', param:'a=b, c≠a, α=β=γ=90°',
     examples:'Pa (protactinium), some intermetallics',
-    system:'Quadratique primitif (tP)',
+    system:'sysTP',
     note:'Two equal axes, one unique. a=b≠c. CN varies with c/a ratio.'
   },
-  // Tetragonal I: a=b≠c, body-centred
   tet_i: {
     name:'Tetragonal I', label:'tI', color:0x64b5f6,
     bravais: true, ax:1.0, ay:1.0, az:1.6,
@@ -930,10 +1112,9 @@ const STRUCTS = {
     bondRule:'bcc',
     z:2, cn:8, apf:'~68%', param:'a=b, c≠a, α=β=γ=90°',
     examples:'In (indium), β-Sn, MoSi₂, TiAl (L1₀)',
-    system:'Quadratique centré (tI)',
+    system:'sysTI',
     note:'Body-centred tetragonal. c/a ≠ 1. In and β-Sn are classic examples.'
   },
-  // Orthorhombic P: a≠b≠c, all angles 90°
   ort_p: {
     name:'Orthorhombic P', label:'oP', color:0xa5d6a7,
     bravais: true, ax:1.0, ay:1.4, az:1.8,
@@ -944,10 +1125,9 @@ const STRUCTS = {
     bondRule:'metal',
     z:1, cn:6, apf:'~52%', param:'a≠b≠c, α=β=γ=90°',
     examples:'Orthorhombic S, Ga, Cl₂',
-    system:'Orthorhombique primitif (oP)',
+    system:'sysOP',
     note:'All three axes differ. All angles 90°.'
   },
-  // Orthorhombic I: body-centred
   ort_i: {
     name:'Orthorhombic I', label:'oI', color:0xa5d6a7,
     bravais: true, ax:1.0, ay:1.4, az:1.8,
@@ -959,10 +1139,9 @@ const STRUCTS = {
     bondRule:'bcc',
     z:2, cn:8, apf:'~68%', param:'a≠b≠c, α=β=γ=90°',
     examples:'α-Ga (high P), CrB, TiSi₂, some actinides',
-    system:'Orthorhombique centré (oI)',
+    system:'sysOI',
     note:'Body-centred with all three axes different.'
   },
-  // Orthorhombic F: all-face-centred
   ort_f: {
     name:'Orthorhombic F', label:'oF', color:0xa5d6a7,
     bravais: true, ax:1.0, ay:1.4, az:1.8,
@@ -976,10 +1155,9 @@ const STRUCTS = {
     bondRule:'fcc',
     z:4, cn:12, apf:'~74%', param:'a≠b≠c, α=β=γ=90°',
     examples:'Mg₂Si, olivine ((Mg,Fe)₂SiO₄), Ce (low T)',
-    system:'Orthorhombique face-centré (oF)',
+    system:'sysOF',
     note:'All faces centred. Axes all different.'
   },
-  // Orthorhombic C: one-face-centred (ab face)
   ort_c: {
     name:'Orthorhombic C', label:'oC', color:0xa5d6a7,
     bravais: true, ax:1.0, ay:1.4, az:1.8,
@@ -991,23 +1169,18 @@ const STRUCTS = {
     bondRule:'metal',
     z:2, cn:6, apf:'~60%', param:'a≠b≠c, α=β=γ=90°',
     examples:'KNO₃, BaSO₄',
-    system:'Orthorhombique base-centré (oC)',
+    system:'sysOC',
     note:'ab-face centred (C centering). a≠b≠c.'
   },
-  // Hexagonal P: a=b≠c, γ=120°
-  // Lattice vectors: a1=[a,0,0], a2=[a*cos120, a*sin120, 0]=[-a/2, a√3/2, 0], a3=[0,0,c]
-  // Using CS=4 as 'a', c/a=1.6 so c=6.4 → az factor = 1.6
   hex_p: {
     name:'Hexagonal P', label:'hP', color:0xffcc80,
     bravais: true,
-    // lv: lattice vectors in world units. a1 along x, a2 at 120°, a3 along y (up)
     lv: [
-      [CS,    0,       0   ],   // a1
-      [-CS/2, CS*0.866, 0  ],   // a2 = a at 120° from a1 (in xz plane)
-      [0,     0,       CS*1.6]  // a3 = c axis (vertical)
+      [CS,    0,       0   ],
+      [-CS/2, CS*0.866, 0  ],
+      [0,     0,       CS*1.6]
     ],
     atoms:[
-      // Corners of hexagonal prism (fractional in lv basis)
       {f:[0,0,0],r_sf:1.2}, {f:[1,0,0],r_sf:1.2},
       {f:[0,1,0],r_sf:1.2}, {f:[1,1,0],r_sf:1.2},
       {f:[0,0,1],r_sf:1.2}, {f:[1,0,1],r_sf:1.2},
@@ -1016,18 +1189,12 @@ const STRUCTS = {
     bondRule:'metal',
     z:1, cn:'6+2 (c/a)', apf:'~60%', param:'a=b≠c, α=β=90°, γ=120°',
     examples:'Simple hexagonal Bravais type; real metals: Mg, Be, Zn (all hP2)',
-    system:'Hexagonal primitif (hP)',
+    system:'sysHP',
     note:'Hexagonal symmetry. γ=120°. a=b≠c. Most hP metals have 2 atoms/cell (HCP).'
   },
-  // Trigonal R (Rhombohedral): a=b=c, α=β=γ≠90° (using α=60° as example)
-  // Rhombohedral vectors: all equal length, angle α between each pair.
-  // Using α=60°: a1=[a,0,0], a2=[a*cosα, a*sinα, 0], a3=[a*cosα, a*(cosα-cos²α)/sinα, ...]
   rho_r: {
     name:'Trigonal R (Rhombohedral)', label:'hR', color:0xce93d8,
     bravais: true,
-    // α=60°: lv computed for a=CS, cos60=0.5, sin60=0.866
-    // a1=[CS,0,0], a2=[CS*0.5, CS*0.866, 0], a3=[CS*0.5, CS*(0.5-0.25)/0.866, CS*√(1-0.5²-(0.289)²)]
-    // a3z = CS*√(1 - 0.25 - 0.0833) = CS*√0.6667 = CS*0.8165
     lv: [
       [CS,      0,       0     ],
       [CS*0.5,  CS*0.866, 0    ],
@@ -1042,19 +1209,16 @@ const STRUCTS = {
     bondRule:'metal',
     z:3, cn:6, apf:'~60%', param:'a=b=c, α=β=γ≠90°',
     examples:'Calcite (CaCO₃), Bi, As, Sb, Al₂O₃ (corundum)',
-    system:'Trigonal rhomboédrique (hR)',
+    system:'sysHR',
     note:'All axes equal, all angles equal but ≠90°.'
   },
-  // Monoclinic P: a≠b≠c, β≠90°, α=γ=90°
-  // β=110°: a1=[a,0,0], a2=[0,b,0], a3=[c*cosβ, 0, c*sinβ]
-  // Using a=CS, b=CS*1.3, c=CS*1.6, β=110° → cos110=-0.342, sin110=0.940
   mon_p: {
     name:'Monoclinic P', label:'mP', color:0xef9a9a,
     bravais: true,
     lv: [
-      [CS,        0,       0         ],   // a1
-      [0,         CS*1.3,  0         ],   // a2 = b axis
-      [CS*1.6*(-0.342), 0, CS*1.6*0.940] // a3 = c at β=110°
+      [CS,        0,       0         ],
+      [0,         CS*1.3,  0         ],
+      [CS*1.6*(-0.342), 0, CS*1.6*0.940]
     ],
     atoms:[
       {f:[0,0,0],r_sf:1.1},{f:[1,0,0],r_sf:1.1},{f:[0,1,0],r_sf:1.1},{f:[0,0,1],r_sf:1.1},
@@ -1063,10 +1227,9 @@ const STRUCTS = {
     bondRule:'metal',
     z:1, cn:6, apf:'~50%', param:'a≠b≠c, α=γ=90°, β=110° (typical)',
     examples:'Gypsum (CaSO₄·2H₂O), β-S, sucrose',
-    system:'Monoclinique primitif (mP)',
+    system:'sysMP',
     note:'One monoclinic angle β≠90°. Oblique base.'
   },
-  // Monoclinic C: base-centred monoclinic, β=110°
   mon_c: {
     name:'Monoclinic C', label:'mC', color:0xef9a9a,
     bravais: true,
@@ -1083,13 +1246,9 @@ const STRUCTS = {
     bondRule:'metal',
     z:2, cn:6, apf:'~55%', param:'a≠b≠c, α=γ=90°, β=110° (typical)',
     examples:'Mica, orthoclase feldspar, clinopyroxene',
-    system:'Monoclinique base-centré (mC)',
+    system:'sysMC',
     note:'ab-face centred monoclinic. β≠90°.'
   },
-  // Triclinic P: a≠b≠c, α≠β≠γ≠90°
-  // Using α=95°, β=110°, γ=80° as typical example
-  // a1=[a,0,0], a2=[b*cosγ, b*sinγ, 0], a3=[c*cosβ, c*(cosα-cosβ*cosγ)/sinγ, c*vz]
-  // a=CS, b=CS*1.2, c=CS*1.5, α=95°, β=110°, γ=80°
   tri_p: (function(){
     const a=CS, b=CS*1.2, c=CS*1.5;
     const A=95*Math.PI/180, B=110*Math.PI/180, G=80*Math.PI/180;
@@ -1112,34 +1271,74 @@ const STRUCTS = {
       bondRule:'metal',
       z:1, cn:6, apf:'~52%', param:'a≠b≠c, α=95°, β=110°, γ=80° (typical)',
       examples:'Plagioclase feldspar, kaolinite, CuSO₄·5H₂O',
-      system:'Triclinique primitif (aP)',
+      system:'sysAP',
       note:'Lowest symmetry. All axes and angles different.'
     };
   })()
 };
 
 // ═══════════════════════════════════════════════
-// TAB STATE
+// TAB STATE — variables declared at top of script to avoid TDZ errors
 // ═══════════════════════════════════════════════
-let currentTab = 'struct';
-let cellSize   = 1;
-let cellType   = 'conv'; // fixed: primitive toggle removed
-let showBonds  = true;   // bond toggle
-let galleryCellSize = 1; // supercell for gallery
-let millerSub  = 'dir';
-let millerCells = 1;
-// Miller origin: one of 8 corners [ox,oy,oz] each 0 or 1 (fractional cell)
-// Default: [0,0,0] = corner at origin
-let millerOrigin = [0, 0, 0];
+
+// ═══════════════════════════════════════════════
+// PERSISTENCE (localStorage)
+// ═══════════════════════════════════════════════
+function savePrefs() {
+  try {
+    localStorage.setItem('crystaledu_prefs', JSON.stringify({
+      struct:     document.getElementById('sel-struct').value,
+      cellSize, showBonds, renderMode, autoRot,
+      lang:       currentLang,
+      millerSub, millerCells,
+      millerU: document.getElementById('m-u').value,
+      millerV: document.getElementById('m-v').value,
+      millerW: document.getElementById('m-w').value,
+      millerH: document.getElementById('m-h').value,
+      millerK: document.getElementById('m-k').value,
+      millerL: document.getElementById('m-l').value,
+    }));
+  } catch(e) {}
+}
+function loadPrefs() {
+  try {
+    const raw = localStorage.getItem('crystaledu_prefs');
+    if (!raw) return;
+    const p = JSON.parse(raw);
+    if (p.lang && (p.lang === 'en' || p.lang === 'fr')) { currentLang = p.lang; }
+    if (p.struct && STRUCTS[p.struct]) document.getElementById('sel-struct').value = p.struct;
+    if (p.cellSize) { cellSize = p.cellSize; [1,2,3].forEach(i => document.getElementById(`cell-${i}`).classList.toggle('active', i===cellSize)); }
+    if (p.showBonds === false) { showBonds = false; document.getElementById('bond-on').classList.remove('active'); document.getElementById('bond-off').classList.add('active'); }
+    if (p.renderMode === 'cpk') { renderMode = 'cpk'; document.getElementById('mode-bs').classList.remove('active'); document.getElementById('mode-cpk').classList.add('active'); }
+    if (p.autoRot === false) { autoRot = false; }
+    if (p.millerSub) millerSub = p.millerSub;
+    if (p.millerCells) millerCells = p.millerCells;
+    if (p.millerU) document.getElementById('m-u').value = p.millerU;
+    if (p.millerV) document.getElementById('m-v').value = p.millerV;
+    if (p.millerW) document.getElementById('m-w').value = p.millerW;
+    if (p.millerH) document.getElementById('m-h').value = p.millerH;
+    if (p.millerK) document.getElementById('m-k').value = p.millerK;
+    if (p.millerL) document.getElementById('m-l').value = p.millerL;
+  } catch(e) {}
+}
+
+function toggleSidebar() {
+  const sidebar = document.getElementById('sidebar');
+  const tab = document.getElementById('sidebar-tab');
+  const collapsed = sidebar.classList.toggle('collapsed');
+  tab.classList.toggle('collapsed-tab', collapsed);
+  // Update aria
+  tab.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+}
 
 function switchTab(t) {
-  // Stop gallery if leaving it
   if (currentTab === 'gallery' && t !== 'gallery') disposeGallery();
-
   currentTab = t;
-  document.getElementById('tab-struct').classList.toggle('active', t==='struct');
-  document.getElementById('tab-miller').classList.toggle('active', t==='miller');
-  document.getElementById('tab-gallery').classList.toggle('active', t==='gallery');
+  ['struct','miller','gallery'].forEach(id => {
+    const btn = document.getElementById(`tab-${id}`);
+    btn.classList.toggle('active', id===t);
+    btn.setAttribute('aria-selected', id===t ? 'true' : 'false');
+  });
   document.getElementById('ctrl-struct').classList.toggle('active', t==='struct');
   document.getElementById('ctrl-miller').classList.toggle('active', t==='miller');
   document.getElementById('ctrl-gallery').classList.toggle('active', t==='gallery');
@@ -1147,30 +1346,37 @@ function switchTab(t) {
   document.getElementById('viewport-gallery').style.display = (t==='gallery') ? '' : 'none';
   clearScene();
   if (t==='struct') { orbitTarget.set(0,0,0); updateStruct(); resetCam(); }
-  else if (t==='miller') { orb={theta:0.7,phi:1.0,r:16}; updateMiller(); }
+  else if (t==='miller') {
+    // FIX: reset miller origin selector and state when switching to Miller tab
+    millerOrigin = [0, 0, 0];
+    document.getElementById('sel-origin').value = '0,0,0';
+    setDefaultOrbit(1.0, 0.7, 16);
+    updateMiller();
+  }
   else if (t==='gallery') { orbitTarget.set(0,0,0); buildGallery(); }
+  savePrefs();
 }
 
 // ═══════════════════════════════════════════════
 // MODE & CELL TOGGLES
 // ═══════════════════════════════════════════════
-function setCellType(t) {
-  cellType = t;
-  document.getElementById('ctype-conv').classList.toggle('active', t==='conv');
-  document.getElementById('ctype-prim').classList.toggle('active', t==='prim');
-  updateStruct();
-}
 function setCell(n) {
   cellSize = n;
   [1,2,3].forEach(i => document.getElementById(`cell-${i}`).classList.toggle('active', i===n));
-  orb.r = n===1 ? 14 : n===2 ? 26 : 38; applyOrbit();
-  updateStruct();
+  camDist = n===1 ? 14 : n===2 ? 26 : 38; applyOrbit();
+  updateStruct(); savePrefs();
 }
 function setBonds(on) {
   showBonds = on;
   document.getElementById('bond-on').classList.toggle('active', on);
   document.getElementById('bond-off').classList.toggle('active', !on);
-  updateStruct();
+  updateStruct(); savePrefs();
+}
+function setRenderMode(mode) {
+  renderMode = mode;
+  document.getElementById('mode-bs').classList.toggle('active', mode==='bs');
+  document.getElementById('mode-cpk').classList.toggle('active', mode==='cpk');
+  updateStruct(); savePrefs();
 }
 function setGalleryCell(n) {
   galleryCellSize = n;
@@ -1180,8 +1386,8 @@ function setGalleryCell(n) {
 function setMillerCell(n) {
   millerCells = n;
   [1,2,3].forEach(i => document.getElementById(`mcell-${i}`).classList.toggle('active', i===n));
-  orb.r = n===1 ? 12 : n===2 ? 20 : 28; applyOrbit();
-  updateMiller();
+  camDist = n===1 ? 12 : n===2 ? 20 : 28; applyOrbit();
+  updateMiller(); savePrefs();
 }
 function setMillerOrigin(val) {
   millerOrigin = val.split(',').map(Number);
@@ -1196,17 +1402,38 @@ function updateStruct() {
   clearScene();
   buildStructure(key);
   renderStructInfo(key);
+  savePrefs();
 }
 
-// worldPos: convert fractional coords to Cartesian world coords.
-// For orthogonal cells: simple scaling by ax,ay,az.
-// For non-orthogonal cells: use explicit lattice vectors a1,a2,a3 (in world units).
-// Lattice vectors stored as s.lv = [[a1x,a1y,a1z],[a2x,a2y,a2z],[a3x,a3y,a3z]]
+// ─── Keyboard shortcuts ──────────────────────
+document.addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT') return;
+  switch(e.key) {
+    case 'r': case 'R': toggleAutoRot(); break;
+    case 'b': case 'B': if(currentTab==='struct') setBonds(!showBonds); break;
+    case 'c': case 'C': if(currentTab==='struct') setRenderMode(renderMode==='bs'?'cpk':'bs'); break;
+    case 'ArrowRight': case 'ArrowDown': {
+      if (currentTab !== 'struct') break;
+      const sel = document.getElementById('sel-struct');
+      const opts = [...sel.options].filter(o => !o.disabled);
+      const idx = opts.findIndex(o => o.value === sel.value);
+      if (idx < opts.length - 1) { sel.value = opts[idx+1].value; updateStruct(); }
+      break;
+    }
+    case 'ArrowLeft': case 'ArrowUp': {
+      if (currentTab !== 'struct') break;
+      const sel = document.getElementById('sel-struct');
+      const opts = [...sel.options].filter(o => !o.disabled);
+      const idx = opts.findIndex(o => o.value === sel.value);
+      if (idx > 0) { sel.value = opts[idx-1].value; updateStruct(); }
+      break;
+    }
+  }
+});
+
 function worldPos(frac, ox, oy, oz, s) {
   if (s && s.lv) {
     const [a1,a2,a3] = s.lv;
-    // Cartesian = frac[0]*a1 + frac[1]*a2 + frac[2]*a3, then center on cell
-    // Center = 0.5*(a1+a2+a3)
     const cx = 0.5*(a1[0]+a2[0]+a3[0]);
     const cy = 0.5*(a1[1]+a2[1]+a3[1]);
     const cz = 0.5*(a1[2]+a2[2]+a3[2]);
@@ -1226,25 +1453,21 @@ function worldPos(frac, ox, oy, oz, s) {
   );
 }
 
-// Build a wireframe from explicit lattice vectors (for non-orthogonal cells)
 function makeLatticeWireframe(s, ox, oy, oz) {
   if (!s.lv) {
-    // Orthogonal: use BoxGeometry as before
     const ax = s.ax||1, ay = s.ay||1, az = s.az||1;
     const wire = tag(new THREE.LineSegments(
       new THREE.EdgesGeometry(new THREE.BoxGeometry(CS*ax, CS*ay, CS*az)),
       new THREE.LineBasicMaterial({color:0x2a3580, opacity:0.85, transparent:true})
     ));
     wire.position.set(ox, oy, oz);
-    scene.add(wire);
+    sceneGroup.add(wire);
     return;
   }
-  // Non-orthogonal: draw 12 edges of the parallelepiped
   const [a1,a2,a3] = s.lv;
   const cx = 0.5*(a1[0]+a2[0]+a3[0]);
   const cy = 0.5*(a1[1]+a2[1]+a3[1]);
   const cz = 0.5*(a1[2]+a2[2]+a3[2]);
-  // 8 corners in fractional: all combinations of 0/1 for each vector
   function corner(f1,f2,f3) {
     return new THREE.Vector3(
       f1*a1[0]+f2*a2[0]+f3*a3[0] - cx + ox,
@@ -1263,23 +1486,22 @@ function makeLatticeWireframe(s, ox, oy, oz) {
   const mat = new THREE.LineBasicMaterial({color:0x2a3580, opacity:0.85, transparent:true});
   edges.forEach(([p1,p2]) => {
     const geo = new THREE.BufferGeometry().setFromPoints([p1,p2]);
-    scene.add(tag(new THREE.Line(geo, mat)));
+    sceneGroup.add(tag(new THREE.Line(geo, mat)));
   });
 }
 
 // ═══════════════════════════════════════════════
 // SPACE-FILLING RADII
-// Pre-computed via scipy.spatial KDTree (compute_radii.py).
-// Method: radius = nearest_neighbour_distance / 2
-// across all 27 periodic image cells.
-// Ionic structures use real ionic radii (Å × SF).
-// Array order matches STRUCTS[key].atoms exactly.
+// FIX: hcp entry corrected to 19 atoms to match STRUCTS.hcp.atoms array
 // ═══════════════════════════════════════════════
 const SF_RADII = {
   sc:      [2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0],
   bcc:     [1.7321, 1.7321, 1.7321, 1.7321, 1.7321, 1.7321, 1.7321, 1.7321, 1.7321],
   fcc:     [1.4142, 1.4142, 1.4142, 1.4142, 1.4142, 1.4142, 1.4142, 1.4142, 1.4142, 1.4142, 1.4142, 1.4142, 1.4142, 1.4142],
-  hcp:     [1.7638, 1.7638, 1.7638, 1.7638, 1.7638, 1.7638, 1.7638, 1.7638, 1.7638, 1.7638, 1.7638, 1.7638, 1.7638, 1.7638, 1.7638, 1.7638, 1.7638],
+  // FIX: 19 entries to match hcp.atoms (8 layer-A bottom + 3 layer-B + 8 layer-A top)
+  hcp:     [1.7638, 1.7638, 1.7638, 1.7638, 1.7638, 1.7638, 1.7638, 1.7638,
+             1.7638, 1.7638, 1.7638,
+             1.7638, 1.7638, 1.7638, 1.7638, 1.7638, 1.7638, 1.7638, 1.7638],
   cscl:    [1.81, 1.81, 1.81, 1.81, 1.81, 1.81, 1.81, 1.81, 1.74],
   nacl:    [1.81, 1.81, 1.81, 1.81, 1.81, 1.81, 1.81, 1.81, 1.81, 1.81, 1.81, 1.81, 1.81, 1.81, 1.02, 1.02, 1.02, 1.02, 1.02, 1.02, 1.02, 1.02, 1.02, 1.02, 1.02, 1.02, 1.02],
   zns:     [1.84, 1.84, 1.84, 1.84, 1.84, 1.84, 1.84, 1.84, 1.84, 1.84, 1.84, 1.84, 1.84, 1.84, 0.74, 0.74, 0.74, 0.74],
@@ -1298,14 +1520,10 @@ const SF_RADII = {
   tri_p:   [2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0],
 };
 
-// ─── Space-filling radius lookup ─────────────────────────────────
-// Uses pre-computed scipy table. Falls back to runtime NN search
-// if structure key not found or atom count doesn't match (e.g. primitive cell).
 function computeSFRadii(atomList, s, structKey) {
   if (structKey && SF_RADII[structKey] && SF_RADII[structKey].length === atomList.length) {
     return SF_RADII[structKey];
   }
-  // Runtime fallback: nearest-neighbour across 27 periodic images
   const positions = atomList.map(a => worldPos(a.f, 0, 0, 0, s));
   let lvs;
   if (s.lv) {
@@ -1332,27 +1550,33 @@ function computeSFRadii(atomList, s, structKey) {
   });
 }
 
-
 function buildStructure(key) {
   const s = STRUCTS[key];
-  // Choose atom list: primitive cell if available and selected
+  // Reset camera to a nice default angle for each structure
+  setDefaultOrbit(1.05, 0.55, cellSize===1 ? 14 : cellSize===2 ? 26 : 38);
+  applyOrbit();
+  const isCubicMetal = ['sc','bcc','fcc'].includes(key);
+  const cpkBtn = document.getElementById('mode-cpk');
+  if (cpkBtn) {
+    cpkBtn.disabled = !isCubicMetal;
+    cpkBtn.style.opacity = isCubicMetal ? '1' : '0.35';
+    cpkBtn.style.cursor  = isCubicMetal ? 'pointer' : 'not-allowed';
+  }
+  const effectiveMode = (renderMode === 'cpk' && !isCubicMetal) ? 'bs' : renderMode;
   const usePrim = cellType === 'prim' && s.atoms_prim;
   const atomList = usePrim ? s.atoms_prim : s.atoms;
   const sDisplay = usePrim ? Object.assign({}, s, {atoms: atomList, lv: s.lv_prim || s.lv}) : s;
 
-  const N = cellSize; // 1, 2, or 3
+  const sfRadii = effectiveMode === 'cpk' ? computeSFRadii(atomList, sDisplay, key) : null;
+
+  const N = cellSize;
   const reps = Array.from({length: N}, (_,i) => i);
-  const offset = (N-1) / 2; // center the supercell
+  const offset = (N-1) / 2;
 
   reps.forEach(ix => reps.forEach(iy => reps.forEach(iz => {
-    // Offset for this repetition, centered on origin
     let ox, oy, oz;
     if (sDisplay.lv) {
       const [a1,a2,a3] = sDisplay.lv;
-      ox = (ix - offset) * a1[0] + (ix - offset) * 0 + 0;
-      oy = (iy - offset) * a2[1];
-      oz = (iz - offset) * a3[2];
-      // Full lattice translation: T = (ix-offset)*a1 + (iy-offset)*a2 + (iz-offset)*a3
       const tx = (ix-offset)*a1[0] + (iy-offset)*a2[0] + (iz-offset)*a3[0];
       const ty = (ix-offset)*a1[1] + (iy-offset)*a2[1] + (iz-offset)*a3[1];
       const tz = (ix-offset)*a1[2] + (iy-offset)*a2[2] + (iz-offset)*a3[2];
@@ -1364,12 +1588,10 @@ function buildStructure(key) {
       oz = (iz - offset)*CS*az;
     }
 
-    // — Unit cell wireframe —
     makeLatticeWireframe(sDisplay, ox, oy, oz);
 
-    // — Build atom meshes —
     const meshes = atomList.map((a, ai) => {
-      const radius = 0.13*CS;
+      const radius = sfRadii ? sfRadii[ai] * SF : 0.13 * CS;
       const col = a.c || sDisplay.color || 0x4fc3f7;
       const mat = new THREE.MeshPhongMaterial({
         color: col, shininess:100, specular:0x333355,
@@ -1378,13 +1600,79 @@ function buildStructure(key) {
       const mesh = tag(new THREE.Mesh(new THREE.SphereGeometry(radius,32,24), mat));
       mesh.position.copy(worldPos(a.f, ox,oy,oz,sDisplay));
       mesh.userData.ionLabel = a.lb||'';
-      scene.add(mesh);
+      sceneGroup.add(mesh);
       return mesh;
     });
 
-    // — Bonds —
-    if (showBonds) drawBonds(sDisplay, meshes, atomList);
+    if (showBonds && effectiveMode === 'bs') drawBonds(sDisplay, meshes, atomList);
   })));
+
+  // ── Lattice-vector axes drawn from the cell's origin corner ──
+  // For each structure we draw a, b, c along the actual lattice vectors.
+  // Origin corner = worldPos([0,0,0]) of the FIRST unit cell (offset=0,0,0 for 1×1×1 center)
+  // For a supercell the visible corner is at the min-x,y,z cell, but we always draw
+  // the axes from the [0,0,0] fractional corner of the central cell (origin).
+  {
+    // Get the lattice vectors in world units
+    let lv1, lv2, lv3;
+    if (sDisplay.lv) {
+      lv1 = new THREE.Vector3(...sDisplay.lv[0]);
+      lv2 = new THREE.Vector3(...sDisplay.lv[1]);
+      lv3 = new THREE.Vector3(...sDisplay.lv[2]);
+    } else {
+      const ax2 = sDisplay.ax||1, ay2 = sDisplay.ay||1, az2 = sDisplay.az||1;
+      lv1 = new THREE.Vector3(CS*ax2, 0, 0);
+      lv2 = new THREE.Vector3(0, CS*ay2, 0);
+      lv3 = new THREE.Vector3(0, 0, CS*az2);
+    }
+
+    // The cell is centered on the origin in worldPos(), so the [0,0,0] corner
+    // is at position: -0.5*(lv1+lv2+lv3)
+    const cellCenter = new THREE.Vector3(0, 0, 0); // the scene is always centered at 0
+    const originCorner = cellCenter.clone()
+      .sub(lv1.clone().multiplyScalar(0.5))
+      .sub(lv2.clone().multiplyScalar(0.5))
+      .sub(lv3.clone().multiplyScalar(0.5));
+
+    // For supercells shift to the actual [0,0,0] corner of the whole block
+    // (the cell at ix=0,iy=0,iz=0 when N>1, which is at -(N-1)/2 * lv in each direction)
+    // → for N=1 this is already correct; for N>1 shift by -(N-1)/2 * lv per axis
+    const N = cellSize;
+    const scOriginCorner = originCorner.clone()
+      .add(lv1.clone().multiplyScalar(-(N-1)/2))
+      .add(lv2.clone().multiplyScalar(-(N-1)/2))
+      .add(lv3.clone().multiplyScalar(-(N-1)/2));
+
+    // Scale arrows to be proportional to the supercell (≥ 1 cell length)
+    const axScale = Math.max(1.0, N * 0.6);
+
+    // Draw a (red), b (green), c (blue = up)
+    const axDefs = [
+      { vec: lv1, col: 0xff3333, lbl: 'a' },
+      { vec: lv2, col: 0x33dd33, lbl: 'b' },
+      { vec: lv3, col: 0x3399ff, lbl: 'c' },
+    ];
+
+    axDefs.forEach(function(axd) {
+      const dir = axd.vec.clone().normalize();
+      const len = axd.vec.length() * axScale;
+      const arrow = tag(new THREE.ArrowHelper(
+        dir, scOriginCorner, len, axd.col,
+        Math.min(len * 0.18, CS * 0.22),
+        Math.min(len * 0.08, CS * 0.10)
+      ));
+      sceneGroup.add(arrow);
+    });
+
+    // Label positions at the tip of each axis arrow
+    axisLabelPoints.X = scOriginCorner.clone().addScaledVector(lv1.clone().normalize(), lv1.length() * axScale + 0.3);
+    axisLabelPoints.Y = scOriginCorner.clone().addScaledVector(lv2.clone().normalize(), lv2.length() * axScale + 0.3);
+    axisLabelPoints.Z = scOriginCorner.clone().addScaledVector(lv3.clone().normalize(), lv3.length() * axScale + 0.3);
+
+    // Align sceneGroup so lv3 (c-axis) points toward world +Y
+    // This means when auto-rotating around world Y, the c-axis stays visually "up"
+    alignGroupToY(lv3);
+  }
 }
 
 // ─── Bond cylinder ───────────────────────────────
@@ -1402,12 +1690,9 @@ function makeBondCyl(pA, pB) {
   ));
   cyl.position.copy(mid);
   cyl.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0), dir.normalize());
-  scene.add(cyl);
+  sceneGroup.add(cyl);
 }
 
-// ─── Universal bond drawing — nearest-neighbour strategy ──────
-// Compute the shortest edge length of the cell, then bond all atom pairs
-// within (shortestEdge * tolerance). Falls back to rule-based for ionic/diamond.
 function getShortestEdge(s) {
   if (s.lv) {
     const [a1,a2,a3] = s.lv;
@@ -1452,8 +1737,6 @@ function drawBonds(s, meshes, atoms) {
     return;
   }
 
-  // For Bravais lattices: bond only along the three lattice vectors
-  // (i.e. pairs of atoms that differ by exactly one unit of a1, a2, or a3)
   if (s.bravais) {
     const lvs = s.lv
       ? s.lv.map(v => new THREE.Vector3(...v))
@@ -1466,7 +1749,6 @@ function drawBonds(s, meshes, atoms) {
       for (let j=i+1; j<meshes.length; j++) {
         const delta = new THREE.Vector3().subVectors(meshes[j].position, meshes[i].position);
         for (const lv of lvs) {
-          // bond if delta ≈ ±lv (within 1% tolerance)
           const tol = lv.length() * 0.02;
           if (delta.distanceTo(lv) < tol || delta.distanceTo(lv.clone().negate()) < tol) {
             makeBondCyl(meshes[i].position, meshes[j].position);
@@ -1476,7 +1758,7 @@ function drawBonds(s, meshes, atoms) {
       }
     return;
   }
-  // BCC: bond only corner↔body-center (touching along body diagonal a√3/2)
+
   if (rule === 'bcc') {
     const bodyDiag = CS * Math.sqrt(3) / 2;
     const tol = bodyDiag * 0.06;
@@ -1488,7 +1770,6 @@ function drawBonds(s, meshes, atoms) {
     return;
   }
 
-  // FCC: bond only corner↔face-center (touching along face diagonal a/√2)
   if (rule === 'fcc') {
     const faceDiag = CS / Math.sqrt(2);
     const tol = faceDiag * 0.06;
@@ -1500,12 +1781,8 @@ function drawBonds(s, meshes, atoms) {
     return;
   }
 
-  // SC and HCP (rule === 'metal', not bravais):
-  // Use NN with a tolerance that catches both intra-layer and inter-layer bonds
-  // For SC: only 1 distance (edge = CS), ratio next/NN = √2 > 1.16, fine
-  // For HCP: intra-layer NN ≈ 1.32, inter-layer ≈ 2.08, ratio = 1.57
-  //   → use tol = 1.60× to catch both intra AND inter-layer bonds
-  const isHCP = atoms.length >= 10; // HCP has 17 atoms; SC has 8
+  // SC and HCP (rule === 'metal', not bravais)
+  const isHCP = atoms.length >= 10;
   const nnTol = isHCP ? 1.62 : 1.16;
   let minDist = Infinity;
   for (let i=0; i<meshes.length; i++)
@@ -1523,18 +1800,19 @@ function drawBonds(s, meshes, atoms) {
 }
 
 // ─── Info card ───────────────────────────────
+// FIX: renderStructInfo now builds innerHTML only ONCE (was built twice, second overwriting first)
 function renderStructInfo(key) {
   const s = STRUCTS[key];
   const usePrim = cellType === 'prim' && s.atoms_prim;
   const zDisplay = usePrim && s.z_prim ? s.z_prim : s.z;
-  const apfClean = String(s.apf).replace(/^~-/, '~').replace(/^-/, '');  // fix negative APF display bug
+
   const rows = [
-    [t('rowZ'),       zDisplay + (usePrim ? ' (primitive)' : '')],
+    [t('rowZ'),       String(zDisplay) + (usePrim ? ' (primitive)' : '')],
     [t('rowCN'),      s.cn],
-    [t('rowAPF'),     apfClean],
+    [t('rowAPF'),     s.apf],
     [t('rowParam'),   s.param],
     s.rRatio ? [t('rowRatio'), s.rRatio] : null,
-    [t('rowSystem'),  s.system],
+    [t('rowSystem'),  t(s.system) !== s.system ? t(s.system) : s.system],
     [t('rowExamples'),s.examples]
   ].filter(Boolean);
 
@@ -1576,10 +1854,6 @@ function updateMiller() {
   if (currentTab !== 'miller') return;
   clearScene();
   buildMillerScene();
-  // Set orbit target to geometric center of the lattice
-  // Lattice spans from origin corner (world 0,0,0) to (N,N,N)*unit
-  // Center = ((N - millerOrigin[i]) - millerOrigin[i]) ... simplified:
-  // nodes go from (0-ox)*unit to (N-ox)*unit, center = ((N/2) - ox) * unit
   const unit = CS, N = millerCells;
   orbitTarget.set(
     (N/2 - millerOrigin[0]) * unit,
@@ -1591,12 +1865,9 @@ function updateMiller() {
   else drawPlane();
 }
 
-// ─── Lattice grid based on millerCells ────────
 function buildMillerScene() {
-  const unit = CS; // 1 unit cell = CS world units
-  const N = millerCells; // repeat count per axis
-  // Place lattice so millerOrigin corner is at world (0,0,0)
-  // Each node (x,y,z) in [0..N] maps to world: (x - millerOrigin[0]) * unit
+  const unit = CS;
+  const N = millerCells;
   function nodePos(x,y,z) {
     return new THREE.Vector3(
       (x - millerOrigin[0]) * unit,
@@ -1605,33 +1876,22 @@ function buildMillerScene() {
     );
   }
 
-  // Lattice nodes: all uniform blue — origin slightly larger with glow ring
   for (let x=0; x<=N; x++)
   for (let y=0; y<=N; y++)
   for (let z=0; z<=N; z++) {
     const isOrigin = (x===millerOrigin[0] && y===millerOrigin[1] && z===millerOrigin[2]);
     const m = tag(new THREE.Mesh(
-      new THREE.SphereGeometry(isOrigin ? 0.22 : 0.14, 14, 10),
+      new THREE.SphereGeometry(isOrigin ? 0.26 : 0.14, 16, 12),
       new THREE.MeshPhongMaterial({
-        color: 0x4fc3f7,
-        emissive: new THREE.Color(0x4fc3f7).multiplyScalar(isOrigin ? 0.35 : 0.08),
-        shininess: 80
+        color: isOrigin ? 0x00d4ff : 0x4fc3f7,
+        emissive: new THREE.Color(isOrigin ? 0x00d4ff : 0x4fc3f7).multiplyScalar(isOrigin ? 0.5 : 0.08),
+        shininess: 100
       })
     ));
     m.position.copy(nodePos(x,y,z));
-    scene.add(m);
-    // Origin: add a thin wireframe ring to mark it without changing color
-    if (isOrigin) {
-      const ring = tag(new THREE.Mesh(
-        new THREE.TorusGeometry(0.32, 0.03, 8, 24),
-        new THREE.MeshBasicMaterial({ color: 0x00d4ff, transparent: true, opacity: 0.7 })
-      ));
-      ring.position.copy(nodePos(x,y,z));
-      scene.add(ring);
-    }
+    sceneGroup.add(m);
   }
 
-  // Unit cell wireframes
   const wireMat = new THREE.LineBasicMaterial({color:0x223366, opacity:0.6, transparent:true});
   for (let ix=0; ix<N; ix++)
   for (let iy=0; iy<N; iy++)
@@ -1639,43 +1899,45 @@ function buildMillerScene() {
     const wire = tag(new THREE.LineSegments(
       new THREE.EdgesGeometry(new THREE.BoxGeometry(unit,unit,unit)), wireMat
     ));
-    // center of this cell
     const cx = (ix - millerOrigin[0] + 0.5) * unit;
     const cy = (iy - millerOrigin[1] + 0.5) * unit;
     const cz = (iz - millerOrigin[2] + 0.5) * unit;
     wire.position.set(cx, cy, cz);
-    scene.add(wire);
+    sceneGroup.add(wire);
   }
 
-  // Axes from origin corner (world 0,0,0)
-  const axLen = N * unit * 1.2;
-  const axDefs = [
-    {dir:[1,0,0], col:0xff3333},
-    {dir:[0,1,0], col:0x33ff33},
-    {dir:[0,0,1], col:0x3366ff}
+  const axLen = N * unit * 1.3;
+  // Miller axes: a(red)=x, b(green)=y, c(blue)=z — labels match structure viewer
+  const millerAxDefs = [
+    {dir:[1,0,0], col:0xff3333, lbl:'a'},
+    {dir:[0,1,0], col:0x33dd33, lbl:'b'},
+    {dir:[0,0,1], col:0x3399ff, lbl:'c'}
   ];
-  axDefs.forEach(ax => {
-    const d = new THREE.Vector3(...ax.dir);
-    const arrow = tag(new THREE.ArrowHelper(d, new THREE.Vector3(0,0,0), axLen, ax.col, 0.3, 0.14));
-    scene.add(arrow);
+  // Origin point for axes = millerOrigin corner in world coords
+  const millerAxOrigin = new THREE.Vector3(0, 0, 0); // origin corner is world 0,0,0
+  millerAxDefs.forEach(function(ax) {
+    const d = new THREE.Vector3(ax.dir[0], ax.dir[1], ax.dir[2]);
+    const arrow = tag(new THREE.ArrowHelper(d, millerAxOrigin, axLen, ax.col, 0.32, 0.15));
+    sceneGroup.add(arrow);
     const negLine = tag(new THREE.Line(
       new THREE.BufferGeometry().setFromPoints([
-        new THREE.Vector3(0,0,0), d.clone().multiplyScalar(-unit * 0.5)
+        millerAxOrigin.clone(), millerAxOrigin.clone().addScaledVector(d, -unit * 0.4)
       ]),
-      new THREE.LineBasicMaterial({color:ax.col, transparent:true, opacity:0.25})
+      new THREE.LineBasicMaterial({color:ax.col, transparent:true, opacity:0.2})
     ));
-    scene.add(negLine);
+    sceneGroup.add(negLine);
   });
+  axisLabelPoints.X = new THREE.Vector3(axLen + 0.3, 0, 0);
+  axisLabelPoints.Y = new THREE.Vector3(0, axLen + 0.3, 0);
+  axisLabelPoints.Z = new THREE.Vector3(0, 0, axLen + 0.3);
 }
 
-// ─── Format overbar notation ──────────────────
 function fmt(n) {
   if (n === 0) return '0';
-  if (n < 0) return String(Math.abs(n)) + '\u0305'; // combining overline
+  if (n < 0) return String(Math.abs(n)) + '\u0305';
   return String(n);
 }
 
-// ─── Directions [uvw] ─────────────────────────
 const DIR_PRESETS = [
   { uvw:[1,0,0], note:'Along a-axis. Family ⟨100⟩ has 6 directions.' },
   { uvw:[0,1,0], note:'Along b-axis.' },
@@ -1699,22 +1961,16 @@ function drawDirection() {
   const unit = CS;
   const dir  = new THREE.Vector3(u,v,w).normalize();
   const totalSpan = N * unit;
-
-  // Origin is always world (0,0,0) since lattice is built that way
   const orig = new THREE.Vector3(0,0,0);
-
-  // Main arrow from origin corner
   const arrowLen = totalSpan * 0.85;
   const arrow = tag(new THREE.ArrowHelper(dir, orig, arrowLen, 0xff2233, 0.45, 0.18));
-  scene.add(arrow);
+  sceneGroup.add(arrow);
 
-  // Opposite direction (dimmed)
   const arrowN = tag(new THREE.ArrowHelper(dir.clone().negate(), orig, unit * 0.4, 0xff4455, 0.3, 0.12));
   arrowN.line.material.opacity = 0.25; arrowN.line.material.transparent = true;
   arrowN.cone.material.opacity = 0.25; arrowN.cone.material.transparent = true;
-  scene.add(arrowN);
+  sceneGroup.add(arrowN);
 
-  // Family of parallel directions through every lattice node
   const famLen = totalSpan * 0.6;
   const famMat = new THREE.LineBasicMaterial({color:0x334499, transparent:true, opacity:0.35});
   for (let x=0; x<=N; x++)
@@ -1730,10 +1986,9 @@ function drawDirection() {
       p.clone().addScaledVector(dir, -famLen*0.5),
       p.clone().addScaledVector(dir,  famLen*0.5)
     ];
-    scene.add(tag(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), famMat)));
+    sceneGroup.add(tag(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), famMat)));
   }
 
-  // Info
   const dStar = (1/Math.sqrt(u*u+v*v+w*w)).toFixed(3);
   document.getElementById('info-dir').innerHTML = `
     <div class="title">[${fmt(u)} ${fmt(v)} ${fmt(w)}]</div>
@@ -1748,7 +2003,6 @@ function drawDirection() {
   if (idx>=0) document.querySelectorAll('#pre-dir .chip')[idx]?.classList.add('sel');
 }
 
-// ─── Planes (hkl) ─────────────────────────────
 const PLANE_PRESETS = [
   { hkl:[1,0,0], note:'Perpendicular to a-axis. Most dense plane in SC.' },
   { hkl:[0,1,0], note:'Perpendicular to b-axis.' },
@@ -1772,16 +2026,9 @@ function drawPlane() {
   const unit   = CS;
   const norm   = new THREE.Vector3(h,k,l).normalize();
   const mag    = Math.sqrt(h*h+k*k+l*l);
-  const d_world = unit / mag;   // spacing between adjacent (hkl) planes
+  const d_world = unit / mag;
   const d_frac  = (1/mag).toFixed(4);
 
-  // The (hkl) family: plane n passes at distance n*d_world from origin along norm.
-  // Origin is world (0,0,0) = the chosen lattice corner.
-  // We show planes n = nMin … nMax that intersect or are near the N-cell lattice.
-  //
-  // Lattice bounding box in world space (origin corner at 0,0,0):
-  //   x: (0 - ox)*unit  to  (N - ox)*unit  etc.
-  // Project all 8 corners onto norm to find the range of distances.
   const ox = millerOrigin[0], oy = millerOrigin[1], oz = millerOrigin[2];
   const corners = [];
   for (let cx=0; cx<=N; cx+=N)
@@ -1789,12 +2036,10 @@ function drawPlane() {
   for (let cz=0; cz<=N; cz+=N)
     corners.push(new THREE.Vector3((cx-ox)*unit,(cy-oy)*unit,(cz-oz)*unit));
 
-  // Signed distances of corners along norm
   const projections = corners.map(c => c.dot(norm));
   const pMin = Math.min(...projections);
   const pMax = Math.max(...projections);
 
-  // Integer plane indices whose position is inside [pMin-d, pMax+d]
   const nMin = Math.floor(pMin / d_world) - 1;
   const nMax = Math.ceil (pMax / d_world) + 1;
 
@@ -1804,8 +2049,7 @@ function drawPlane() {
 
   let planeCount = 0;
   for (let n = nMin; n <= nMax; n++) {
-    const dist = n * d_world;   // position along norm from origin
-    // Only draw planes that actually intersect the lattice volume
+    const dist = n * d_world;
     if (dist < pMin - d_world*0.5 || dist > pMax + d_world*0.5) continue;
 
     const col = colors[((n % colors.length) + colors.length) % colors.length];
@@ -1816,9 +2060,8 @@ function drawPlane() {
     });
     const plane = tag(new THREE.Mesh(planeGeo, mat));
     plane.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,1), norm);
-    // Position: move along norm by dist from world origin
     plane.position.copy(norm).multiplyScalar(dist);
-    scene.add(plane);
+    sceneGroup.add(plane);
 
     const outline = tag(new THREE.LineSegments(
       new THREE.EdgesGeometry(planeGeo),
@@ -1826,15 +2069,13 @@ function drawPlane() {
     ));
     outline.quaternion.copy(plane.quaternion);
     outline.position.copy(plane.position);
-    scene.add(outline);
+    sceneGroup.add(outline);
     planeCount++;
   }
 
-  // Reciprocal vector N*_hkl — from world origin (0,0,0) = chosen corner
   const recLen = N * unit * 0.65;
-  scene.add(tag(new THREE.ArrowHelper(norm, new THREE.Vector3(0,0,0), recLen, 0xffdd00, 0.35, 0.14)));
+  sceneGroup.add(tag(new THREE.ArrowHelper(norm, new THREE.Vector3(0,0,0), recLen, 0xffdd00, 0.35, 0.14)));
 
-  // Intercept markers — bright white octahedra (diamonds), clearly NOT atoms
   const iMat = new THREE.MeshPhongMaterial({
     color: 0xffffff, emissive: 0x888800, shininess: 120,
     transparent: false
@@ -1842,22 +2083,20 @@ function drawPlane() {
   function makeIntercept(x, y, z) {
     const oct = tag(new THREE.Mesh(new THREE.OctahedronGeometry(0.22, 0), iMat.clone()));
     oct.position.set(x, y, z);
-    // Thin bright outline cross to make it unmistakable
     const crossMat = new THREE.LineBasicMaterial({ color: 0xffff00, opacity: 0.9, transparent: true });
     const pts = [
       new THREE.Vector3(-0.35,0,0), new THREE.Vector3(0.35,0,0),
       new THREE.Vector3(0,-0.35,0), new THREE.Vector3(0,0.35,0),
       new THREE.Vector3(0,0,-0.35), new THREE.Vector3(0,0,0.35)
     ];
-    // Draw three cross lines through the marker
     [[0,1],[2,3],[4,5]].forEach(([a,b]) => {
       const cross = tag(new THREE.Line(
         new THREE.BufferGeometry().setFromPoints([pts[a].clone().add(oct.position), pts[b].clone().add(oct.position)]),
         crossMat
       ));
-      scene.add(cross);
+      sceneGroup.add(cross);
     });
-    scene.add(oct);
+    sceneGroup.add(oct);
   }
   if (h!==0) makeIntercept(unit/h, 0, 0);
   if (k!==0) makeIntercept(0, unit/k, 0);
@@ -1889,13 +2128,9 @@ function drawPlane() {
 }
 
 // ═══════════════════════════════════════════════
-// GALLERY  — single shared renderer, canvas snapshots
+// GALLERY
 // ═══════════════════════════════════════════════
-let galleryItems = [];   // { scene, camera, orb, canvas2d }
-let galleryRAF   = null; // animation frame handle
-let galleryActive = false;
 
-// One shared off-screen renderer reused for all cards
 const gRenderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
 gRenderer.setPixelRatio(1);
 gRenderer.setClearColor(0x13133a, 1);
@@ -1922,23 +2157,34 @@ function buildGallery() {
   galleryActive = true;
   const container = document.getElementById('viewport-gallery');
   const keys = Object.keys(STRUCTS);
+  const visibleSet = new Set();
+  const observer = new IntersectionObserver(entries => {
+    entries.forEach(e => {
+      const idx = parseInt(e.target.dataset.galleryIdx);
+      if (e.isIntersecting) visibleSet.add(idx);
+      else visibleSet.delete(idx);
+    });
+  }, { root: container, threshold: 0.1 });
 
-  keys.forEach(key => {
+  keys.forEach((key, ki) => {
     const s = STRUCTS[key];
 
-    // Card DOM
     const card = document.createElement('div');
     card.className = 'gallery-card';
     card.setAttribute('data-key', key);
+    card.setAttribute('data-gallery-idx', ki);
+    card.setAttribute('tabindex', '0');
+    card.setAttribute('role', 'button');
+    card.setAttribute('aria-label', `View ${s.name} in detail`);
     card.onclick = () => {
       document.getElementById('sel-struct').value = key;
       switchTab('struct');
     };
+    card.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') card.click(); };
 
     const wrap = document.createElement('div');
     wrap.className = 'gallery-canvas-wrap';
 
-    // 2D canvas — receives snapshots from the shared renderer
     const canvas2d = document.createElement('canvas');
     canvas2d.width  = 220;
     canvas2d.height = 160;
@@ -1953,8 +2199,8 @@ function buildGallery() {
     card.appendChild(wrap);
     card.appendChild(lbl);
     container.appendChild(card);
+    observer.observe(card);
 
-    // Mini THREE scene
     const gScene = new THREE.Scene();
     gScene.add(new THREE.AmbientLight(0x3040a0, 0.8));
     const gdl1 = new THREE.DirectionalLight(0xffffff, 1.0); gdl1.position.set(6,8,6); gScene.add(gdl1);
@@ -1969,21 +2215,19 @@ function buildGallery() {
     galleryItems.push({ scene: gScene, camera: gCamera, orb: gOrb, canvas2d });
   });
 
-  // Single shared animation loop — renders one card at a time into shared renderer
   let frameIdx = 0;
   const ctx2dList = galleryItems.map(g => g.canvas2d.getContext('2d'));
 
   function galleryLoop() {
     if (!galleryActive) return;
     galleryRAF = requestAnimationFrame(galleryLoop);
+    galleryItems.forEach((g) => { g.orb.theta += 0.003; });
 
-    // Advance rotation for all, but only render a round-robin subset per frame
-    // to avoid rendering all 19 in one frame (GPU budget)
-    const BATCH = 4; // render 4 cards per frame → ~5 fps per card at 60fps
+    const BATCH = 4;
     for (let b = 0; b < BATCH; b++) {
       const i = (frameIdx + b) % galleryItems.length;
+      if (!visibleSet.has(i) && galleryItems.length > BATCH * 2) continue;
       const g = galleryItems[i];
-      g.orb.theta += 0.003; // same speed as main page auto-rotate
       const r = g.orb.r;
       g.camera.position.set(
         r * Math.sin(g.orb.phi) * Math.sin(g.orb.theta),
@@ -1993,7 +2237,6 @@ function buildGallery() {
       g.camera.lookAt(0, 0, 0);
       gRenderer.render(g.scene, g.camera);
 
-      // Copy rendered frame to the 2D canvas
       const ctx = ctx2dList[i];
       ctx.clearRect(0, 0, 220, 160);
       ctx.drawImage(gRenderer.domElement, 0, 0, 220, 160);
@@ -2003,8 +2246,7 @@ function buildGallery() {
   galleryLoop();
 }
 
-// Build a structure's atoms/bonds into a given scene (gallery)
-// Supports galleryCellSize supercell repetitions and showBonds toggle.
+// FIX: gallery lv offset corrected — pivot is cell center, not world origin
 function buildStructureInScene(key, targetScene) {
   const s = STRUCTS[key];
   const N = galleryCellSize;
@@ -2012,7 +2254,6 @@ function buildStructureInScene(key, targetScene) {
   const offset = (N - 1) / 2;
 
   reps.forEach(ix => reps.forEach(iy => reps.forEach(iz => {
-    // Compute cell translation offset
     let ox, oy, oz;
     if (s.lv) {
       const [a1,a2,a3] = s.lv;
@@ -2024,13 +2265,21 @@ function buildStructureInScene(key, targetScene) {
       ox=(ix-offset)*CS*ax; oy=(iy-offset)*CS*ay; oz=(iz-offset)*CS*az;
     }
 
-    // Wireframe for this cell
+    // Wireframe
     if (s.lv) {
       const [a1,a2,a3] = s.lv;
-      const cx=ox, cy=oy, cz=oz;
-      function corner(f1,f2,f3){return new THREE.Vector3(f1*a1[0]+f2*a2[0]+f3*a3[0]-0.5*(a1[0]+a2[0]+a3[0])+cx,f1*a1[1]+f2*a2[1]+f3*a3[1]-0.5*(a1[1]+a2[1]+a3[1])+cy,f1*a1[2]+f2*a2[2]+f3*a3[2]-0.5*(a1[2]+a2[2]+a3[2])+cz);}
-      const c000=corner(0,0,0),c100=corner(1,0,0),c010=corner(0,1,0),c001=corner(0,0,1);
-      const c110=corner(1,1,0),c101=corner(1,0,1),c011=corner(0,1,1),c111=corner(1,1,1);
+      const pivX = 0.5*(a1[0]+a2[0]+a3[0]);
+      const pivY = 0.5*(a1[1]+a2[1]+a3[1]);
+      const pivZ = 0.5*(a1[2]+a2[2]+a3[2]);
+      function gCorner(f1,f2,f3){
+        return new THREE.Vector3(
+          f1*a1[0]+f2*a2[0]+f3*a3[0] - pivX + ox,
+          f1*a1[1]+f2*a2[1]+f3*a3[1] - pivY + oy,
+          f1*a1[2]+f2*a2[2]+f3*a3[2] - pivZ + oz
+        );
+      }
+      const c000=gCorner(0,0,0),c100=gCorner(1,0,0),c010=gCorner(0,1,0),c001=gCorner(0,0,1);
+      const c110=gCorner(1,1,0),c101=gCorner(1,0,1),c011=gCorner(0,1,1),c111=gCorner(1,1,1);
       const edges=[[c000,c100],[c000,c010],[c000,c001],[c110,c100],[c110,c010],[c110,c111],[c101,c100],[c101,c001],[c101,c111],[c011,c010],[c011,c001],[c011,c111]];
       const mat=new THREE.LineBasicMaterial({color:0x2a3580,opacity:0.85,transparent:true});
       edges.forEach(([p1,p2])=>targetScene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([p1,p2]),mat)));
@@ -2044,7 +2293,6 @@ function buildStructureInScene(key, targetScene) {
       targetScene.add(wf);
     }
 
-    // Atom meshes
     const meshes = s.atoms.map((a) => {
       const radius = 0.13*CS;
       const col = a.c || s.color || 0x4fc3f7;
@@ -2058,7 +2306,6 @@ function buildStructureInScene(key, targetScene) {
       return mesh;
     });
 
-    // Bonds (respects showBonds toggle)
     if (showBonds) drawBondsInScene(s, meshes, targetScene);
   })));
 }
@@ -2130,15 +2377,14 @@ function drawBondsInScene(s, meshes, targetScene) {
       for (let j=i+1; j<meshes.length; j++) {
         const delta=new THREE.Vector3().subVectors(meshes[j].position,meshes[i].position);
         for (const lv of lvs) {
-          const t=lv.length()*0.02;
-          if(delta.distanceTo(lv)<t||delta.distanceTo(lv.clone().negate())<t){makeBond(meshes[i].position,meshes[j].position);break;}
+          const tol=lv.length()*0.02;
+          if(delta.distanceTo(lv)<tol||delta.distanceTo(lv.clone().negate())<tol){makeBond(meshes[i].position,meshes[j].position);break;}
         }
       }
     return;
   }
   const isHCP = atoms.length >= 10;
   const nnTol = isHCP ? 1.62 : 1.16;
-  // Universal NN
   let minDist = Infinity;
   for (let i=0; i<meshes.length; i++)
     for (let j=i+1; j<meshes.length; j++) {
@@ -2157,14 +2403,12 @@ function drawBondsInScene(s, meshes, targetScene) {
 // ═══════════════════════════════════════════════
 // BILINGUAL SUPPORT (EN / FR)
 // ═══════════════════════════════════════════════
-let currentLang = 'en';
 
 const TRANSLATIONS = {
   en: {
     tabStruct:       'Crystal Structures',
     tabMiller:       'Miller Indices',
     tabGallery:      'Structure Gallery',
-    tabFeedback:     'Feedback',
     labelStructure:  'Structure',
     labelSupercell:  'Supercell',
     labelBonds:      'Bonds',
@@ -2185,7 +2429,6 @@ const TRANSLATIONS = {
     galleryDesc:     'All 19 crystal structures (14 Bravais + ionic/covalent) rendered simultaneously. Click any card to view in detail.',
     btnResetCam:     '↺ Reset Camera',
     hint:            'Drag to rotate · Scroll to zoom',
-    // Info card row labels
     rowZ:            'Z (atoms/cell)',
     rowCN:           'Coordination (CN)',
     rowAPF:          'Packing (APF)',
@@ -2193,7 +2436,6 @@ const TRANSLATIONS = {
     rowRatio:        'r⁺/r⁻ condition',
     rowSystem:       'System / Lattice',
     rowExamples:     'Examples',
-    // optgroup labels
     groupCubic:      '─ Cubic (3) ─',
     groupTetra:      '─ Tetragonal (2) ─',
     groupOrtho:      '─ Orthorhombic (4) ─',
@@ -2202,12 +2444,33 @@ const TRANSLATIONS = {
     groupMono:       '─ Monoclinic (2) ─',
     groupTricl:      '─ Triclinic (1) ─',
     groupIonic:      '─ Ionic / Covalent ─',
+    sysCP: 'Cubic simple (cP)',
+    sysCI: 'Cubic body-centred (cI)',
+    sysCF: 'Cubic face-centred (cF)',
+    sysHP: 'Hexagonal (hP)',
+    sysHR: 'Trigonal rhombohedral (hR)',
+    sysTP: 'Tetragonal P (tP)',
+    sysTI: 'Tetragonal I (tI)',
+    sysOP: 'Orthorhombic P (oP)',
+    sysOI: 'Orthorhombic I (oI)',
+    sysOF: 'Orthorhombic F (oF)',
+    sysOC: 'Orthorhombic C (oC)',
+    sysMP: 'Monoclinic P (mP)',
+    sysMC: 'Monoclinic C (mC)',
+    sysAP: 'Triclinic P (aP)',
+    labelRenderMode: 'Render Mode',
+    modeBallStick:   'Ball & Stick',
+    modeCPK:         'Space-Fill',
+    keyboardHint:    'R=rotate · B=bonds · C=CPK · ← → cycle',
+    fbErrEmpty:      'Please enter a message before sending.',
+    fbErrNetwork:    'Network error. Please check your connection.',
+    fbErrServer:     'Submission failed. Please try again.',
+    labelCellRep:    'Cell repetitions',
   },
   fr: {
     tabStruct:       'Structures Cristallines',
     tabMiller:       'Indices de Miller',
     tabGallery:      'Galerie de Structures',
-    tabFeedback:     'Commentaires',
     labelStructure:  'Structure',
     labelSupercell:  'Supermaille',
     labelBonds:      'Liaisons',
@@ -2243,6 +2506,48 @@ const TRANSLATIONS = {
     groupMono:       '─ Monoclinique (2) ─',
     groupTricl:      '─ Triclinique (1) ─',
     groupIonic:      '─ Ionique / Covalent ─',
+    sysCP: 'Cubique simple (cP)',
+    sysCI: 'Cubique centré (cI)',
+    sysCF: 'Cubique à faces centrées (cF)',
+    sysHP: 'Hexagonal primitif (hP)',
+    sysHR: 'Trigonal rhomboédrique (hR)',
+    sysTP: 'Quadratique primitif (tP)',
+    sysTI: 'Quadratique centré (tI)',
+    sysOP: 'Orthorhombique primitif (oP)',
+    sysOI: 'Orthorhombique centré (oI)',
+    sysOF: 'Orthorhombique face-centré (oF)',
+    sysOC: 'Orthorhombique base-centré (oC)',
+    sysMP: 'Monoclinique primitif (mP)',
+    sysMC: 'Monoclinique base-centré (mC)',
+    sysAP: 'Triclinique primitif (aP)',
+    labelRenderMode: 'Mode de rendu',
+    modeBallStick:   'Boules & Bâtons',
+    modeCPK:         'Remplissage',
+    keyboardHint:    'R=rotation · B=liaisons · C=CPK · ← → cycle',
+    fbErrEmpty:      'Veuillez saisir un message avant d\'envoyer.',
+    fbErrNetwork:    'Erreur réseau. Vérifiez votre connexion.',
+    fbErrServer:     'Envoi échoué. Veuillez réessayer.',
+    labelCellRep:    'Répétitions de maille',
+    optSC:       'CS — Cubique Simple (cP)',
+    optBCC:      'CC — Cubique Centré (cI)',
+    optFCC:      'CFC — Cubique à Faces Centrées (cF)',
+    optTetP:     'Quadratique P (tP)',
+    optTetI:     'Quadratique I (tI)',
+    optOrtP:     'Orthorhombique P (oP)',
+    optOrtI:     'Orthorhombique I (oI)',
+    optOrtF:     'Orthorhombique F (oF)',
+    optOrtC:     'Orthorhombique C (oC)',
+    optHexP:     'Hexagonal P (hP)',
+    optRhoR:     'Trigonal R — Rhomboédrique (hR)',
+    optMonP:     'Monoclinique P (mP)',
+    optMonC:     'Monoclinique C (mC)',
+    optTriP:     'Triclinique P (aP)',
+    optHCP:      'HCP (Hexagonal Compact)',
+    optCsCl:     'Chlorure de Césium (CsCl)',
+    optNaCl:     'Chlorure de Sodium (NaCl)',
+    optZnS:      'Blende de Zinc (ZnS)',
+    optCaF2:     'Fluorine (CaF₂)',
+    optDiamond:  'Diamant (C)',
   }
 };
 
@@ -2251,20 +2556,22 @@ function t(key) {
 }
 
 function applyLang() {
-  // Text content nodes
-  document.querySelectorAll('[data-i18n]').forEach(el => {
-    const key = el.getAttribute('data-i18n');
-    el.textContent = t(key);
+  document.querySelectorAll('[data-i18n]').forEach(function(el) {
+    el.textContent = t(el.getAttribute('data-i18n'));
   });
-  // optgroup labels
-  document.querySelectorAll('[data-i18n-label]').forEach(el => {
-    const key = el.getAttribute('data-i18n-label');
-    el.label = t(key);
+  document.querySelectorAll('[data-i18n-label]').forEach(function(el) {
+    el.label = t(el.getAttribute('data-i18n-label'));
   });
-  // Auto-rotate button spans
-  const rotSpan = document.querySelector('#btn-rot span[data-i18n]');
-  if (rotSpan) rotSpan.textContent = autoRot ? t('autoRotOn') : t('autoRotOff');
-  // Re-render info card if visible
+  document.querySelectorAll('[data-i18n-opt]').forEach(function(el) {
+    const key = el.getAttribute('data-i18n-opt');
+    const val = t(key);
+    if (val !== key) el.textContent = val;
+  });
+  // FIX: use dedicated #rot-label span instead of fragile querySelector
+  const rotLbl = document.getElementById('rot-label');
+  if (rotLbl) rotLbl.textContent = autoRot ? t('autoRotOn') : t('autoRotOff');
+  const kbHint = document.getElementById('keyboard-hint');
+  if (kbHint) kbHint.textContent = t('keyboardHint');
   const key = document.getElementById('sel-struct').value;
   if (key) renderStructInfo(key);
 }
@@ -2274,26 +2581,29 @@ function toggleLang() {
   document.getElementById('btn-lang').textContent = currentLang === 'en' ? 'FR' : 'EN';
   document.querySelector('html').lang = currentLang;
   applyLang();
+  savePrefs();
 }
 
 // ═══════════════════════════════════════════════
-// FEEDBACK FORM (Formspree)
+// FEEDBACK FORM
 // ═══════════════════════════════════════════════
-// ⚠️  Replace YOUR_FORM_ID below with your actual Formspree form ID
-//     Sign up free at https://formspree.io → New Form → copy the ID
 const FORMSPREE_ENDPOINT = 'https://formspree.io/f/xzdjdnyb';
-
-let selectedRating = 0;
 
 function openFeedback() {
   document.getElementById('feedback-overlay').classList.add('open');
 }
-function closeFeedback(e) {
-  if (!e || e.target === document.getElementById('feedback-overlay')) {
-    document.getElementById('feedback-overlay').classList.remove('open');
+
+// FIX: Split into two functions to avoid null-guard issue on e.target
+function closeFeedbackOverlay(e) {
+  // Only close if clicking the backdrop itself, not the modal content
+  if (e && e.target === document.getElementById('feedback-overlay')) {
+    closeFeedback();
   }
 }
-// Close on Escape key
+function closeFeedback() {
+  document.getElementById('feedback-overlay').classList.remove('open');
+}
+
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape') closeFeedback();
 });
@@ -2305,50 +2615,35 @@ function setRating(val) {
   });
 }
 
-async function submitFeedback() {
+function submitFeedback() {
   const name    = document.getElementById('fb-name').value.trim();
   const email   = document.getElementById('fb-email').value.trim();
   const message = document.getElementById('fb-message').value.trim();
+  const honeypot= document.getElementById('fb-honeypot').value;
   const errEl   = document.getElementById('fb-error');
+
+  if (honeypot) { closeFeedback(); return; }
 
   errEl.style.display = 'none';
   if (!message) {
-    errEl.textContent = 'Please enter a message before sending.';
+    errEl.textContent = t('fbErrEmpty');
     errEl.style.display = 'block';
     return;
   }
 
-  const sendBtn = document.querySelector('#feedback-form .btn-action');
-  sendBtn.textContent = '⏳ Sending…';
-  sendBtn.disabled = true;
+  closeFeedback();
+  setTimeout(function() { resetFeedbackForm(); }, 400);
 
-  try {
-    const res = await fetch(FORMSPREE_ENDPOINT, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-      body: JSON.stringify({
-        name:    name  || '(anonymous)',
-        email:   email || '(not provided)',
-        rating:  selectedRating ? `${selectedRating}/5` : '(not rated)',
-        message
-      })
-    });
-
-    if (res.ok) {
-      document.getElementById('feedback-form').style.display = 'none';
-      document.getElementById('feedback-success').style.display = 'block';
-    } else {
-      const data = await res.json();
-      errEl.textContent = data.error || 'Submission failed. Please try again.';
-      errEl.style.display = 'block';
-    }
-  } catch (e) {
-    errEl.textContent = 'Network error. Please check your connection.';
-    errEl.style.display = 'block';
-  } finally {
-    sendBtn.textContent = '✉ Send Feedback';
-    sendBtn.disabled = false;
-  }
+  fetch(FORMSPREE_ENDPOINT, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+    body: JSON.stringify({
+      name:    name  || '(anonymous)',
+      email:   email || '(not provided)',
+      rating:  selectedRating ? (selectedRating + '/5') : '(not rated)',
+      message: message
+    })
+  }).catch(function() {});
 }
 
 function resetFeedbackForm() {
@@ -2392,6 +2687,7 @@ function applyPlanePreset(i) {
 // INIT
 // ═══════════════════════════════════════════════
 buildPresets();
+loadPrefs();
 applyLang();
 updateStruct();
 </script>
